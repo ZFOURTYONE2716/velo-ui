@@ -160,3 +160,29 @@ Every program that opens a window **must** declare the prologue directive:
 It selects the Windows GUI subsystem (2) instead of the console one (3), so
 no console window appears next to the UI. The directive belongs on line 1
 or 2, before any code.
+
+## API summary
+
+Layout and context:
+
+| Call | Purpose |
+| --- | --- |
+| `uiNew(w, h, font)`, `uiFrame(u)` | context and frame start |
+| `uiRowBegin/RowSized/RowEnd` | horizontal flow |
+| `uiGridBegin(cols, rows, cellW, cellH)`, `uiGridEnd` | fixed cells |
+| `uiPanelBegin/End`, `uiCardBegin/End`, `uiSpace`, `uiGap` | containers and spacing |
+| `uiScrollBegin(offset, h)`, `uiScrollEnd` | clipped viewport, returns content height |
+| `uiPopupBegin(x, y, w, h)`, `uiPopupEnd` | overlay layer drawn above the page |
+| `uiFocusable(rect)`, `uiHot(rect)`, `uiAlloc(w, h)` | focus, hit test, space |
+| `uiPushStyle`/`uiPopStyle`, `uiStyle` | style stack |
+| `uiTime(u, ms)`, `uiAnimate(u)`, `uiAnimating(u)` | frame clock and animation flag |
+| `lerpI`, `easeOut`, `approach` | interpolations |
+
+Widgets: `uiLabel`, `uiLabelWrap`, `uiHint`, `uiButton`, `uiButtonWith`,
+`uiButtonSized`, `uiButtonPrimary`, `uiButtonFlat`, `uiCheckbox`, `uiRadio`,
+`uiSlider`, `uiProgress`, `uiSelectable`, `uiList`, `uiDropdown`, `uiInput`,
+`uiImage`, `uiDivider`, `uiTooltip`, `uiCanvas`, `uiBackground`.
+
+Drawing (raster layer): `dlRect`, `dlText`, `dlTextFont`, `dlClip`,
+`dlUnclip`, `rasterNew`, `rasterAddFont`, `rasterRender`, `uiRender`,
+`uiRenderInto`, `uiRenderOver`, `fbCopyInto`.
