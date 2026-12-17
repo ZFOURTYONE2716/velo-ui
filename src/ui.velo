@@ -605,6 +605,13 @@ dfn uiTooltipAt(u: Ui, text: Str) -> Unit:
 // uiInput is a single-line text field: it returns the edited value, taking
 // characters, backspace and Enter from the input state.
 dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
+    return uiInputCore(u, value, w, "")
+
+// uiInputHint is uiInput with a placeholder shown while the field is empty.
+dfn uiInputHint(u: Ui, value: Str, w: Int, hint: Str) -> Str:
+    return uiInputCore(u, value, w, hint)
+
+dfn uiInputCore(u: Ui, value: Str, w: Int, hint: Str) -> Str:
     var st = uiStyle(u)
     var h = u.font.rows + 10
     var rect = uiAlloc(u, w, h)
@@ -712,6 +719,8 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
         hs.sh = noShadow()
         hs.sh2 = noShadow()
         dlRect(u.dl, rect[0] + 6 + textWidth(u.font, slice(out, 0, a1)), rect[1] + 4, textWidth(u.font, slice(out, a1, b1)), u.font.rows, hs)
+    if len(out) == 0 and len(hint) > 0:
+        dlText(u.dl, rect[0] + 6, rect[1] + 5, hint, fade(st.fg, 45))
     dlText(u.dl, rect[0] + 6, rect[1] + 5, out, st.fg)
     if focused != false:
         var caret = styleCopy(bs)
