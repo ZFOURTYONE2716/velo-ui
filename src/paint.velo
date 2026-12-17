@@ -135,41 +135,42 @@ struct Style:
     blur: Int
     pad: Int
     gap: Int
+    accent: Int
 
 dfn styleBase() -> Style:
-    return Style(solid(0), argb(255, 232, 238, 247), 0, noPaint(), 0, noShadow(), noShadow(), 0, 8, 6)
+    return Style(solid(0), argb(255, 232, 238, 247), 0, noPaint(), 0, noShadow(), noShadow(), 0, 8, 6, argb(255, 37, 99, 235))
 
 // with* helpers return a NEW style; a Velo struct is a reference, so
 // mutating the argument would corrupt the caller's value.
 dfn withBg(s: Style, p: Paint) -> Style:
-    return Style(p, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+    return Style(p, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap, s.accent)
 
 dfn withFg(s: Style, c: Int) -> Style:
-    return Style(s.bg, c, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+    return Style(s.bg, c, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap, s.accent)
 
 dfn withCorner(s: Style, r: Int) -> Style:
-    return Style(s.bg, s.fg, r, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+    return Style(s.bg, s.fg, r, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap, s.accent)
 
 dfn withBorder(s: Style, p: Paint, w: Int) -> Style:
-    return Style(s.bg, s.fg, s.corner, p, w, s.sh, s.sh2, s.blur, s.pad, s.gap)
+    return Style(s.bg, s.fg, s.corner, p, w, s.sh, s.sh2, s.blur, s.pad, s.gap, s.accent)
 
 dfn withShadow(s: Style, sh: Shadow) -> Style:
-    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, sh, s.sh2, s.blur, s.pad, s.gap)
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, sh, s.sh2, s.blur, s.pad, s.gap, s.accent)
 
 dfn withShadow2(s: Style, sh: Shadow) -> Style:
-    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, sh, s.blur, s.pad, s.gap)
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, sh, s.blur, s.pad, s.gap, s.accent)
 
 dfn withBlur(s: Style, b: Int) -> Style:
-    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, b, s.pad, s.gap)
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, b, s.pad, s.gap, s.accent)
 
 dfn withPad(s: Style, p: Int) -> Style:
-    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, p, s.gap)
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, p, s.gap, s.accent)
 
 dfn withGap(s: Style, gp: Int) -> Style:
-    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, gp)
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, gp, s.accent)
 
 dfn styleCopy(s: Style) -> Style:
-    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap, s.accent)
 
 // --- text ---
 

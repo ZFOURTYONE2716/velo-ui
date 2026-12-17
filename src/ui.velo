@@ -396,8 +396,8 @@ dfn uiCheckbox(u: Ui, label: Str, on: Bool) -> Bool:
     bs.border = solid(fade(st.fg, 45))
     bs.borderW = 1
     if now:
-        bs.bg = fill("#2563EB")
-        bs.border = fill("#2563EB")
+        bs.bg = solid(st.accent)
+        bs.border = solid(st.accent)
     dlRect(u.dl, rect[0], rect[1], box, box, bs)
     if now:
         var mk = styleCopy(bs)
@@ -423,8 +423,8 @@ dfn uiRadio(u: Ui, label: Str, value: Int, current: Int) -> Int:
     bs.border = solid(fade(st.fg, 45))
     bs.borderW = 1
     if now == value:
-        bs.bg = fill("#2563EB")
-        bs.border = fill("#2563EB")
+        bs.bg = solid(st.accent)
+        bs.border = solid(st.accent)
     // inset by a pixel: drawn edge to edge the anti-aliasing of the circle is
     // clipped by the box and it reads as a rounded square
     dlRect(u.dl, rect[0] + 1, rect[1] + 1, box - 2, box - 2, bs)
@@ -457,7 +457,7 @@ dfn uiSlider(u: Ui, value: Int, lo: Int, hi: Int, w: Int) -> Int:
     var track = styleCopy(st)
     track.corner = 2
     track.pad = 0
-    track.bg = solid(fade(st.fg, 20))
+    track.bg = solid(fade(st.accent, 30))
     dlRect(u.dl, rect[0], rect[1] + h / 2 - 2, rect[2], 4, track)
     var t = 0
     if hi > lo:
@@ -465,7 +465,7 @@ dfn uiSlider(u: Ui, value: Int, lo: Int, hi: Int, w: Int) -> Int:
     var knob = styleCopy(st)
     knob.corner = h / 2 - 1
     knob.pad = 0
-    knob.bg = fill("#2563EB")
+    knob.bg = solid(st.accent)
     dlRect(u.dl, rect[0] + t - 6, rect[1], 12, h, knob)
     return v
 
@@ -481,7 +481,7 @@ dfn uiProgress(u: Ui, pct: Int, w: Int) -> Unit:
     var fw = w * pct / 100
     if fw > 0:
         var bar = styleCopy(track)
-        bar.bg = fill("#2563EB")
+        bar.bg = solid(st.accent)
         dlRect(u.dl, rect[0], rect[1], fw, h, bar)
 
 dfn uiSelectable(u: Ui, label: Str, selected: Bool) -> Bool:
@@ -493,7 +493,7 @@ dfn uiSelectable(u: Ui, label: Str, selected: Bool) -> Bool:
     its.corner = 6
     its.bg = solid(0)
     if selected:
-        its.bg = fill("#1D4ED8")
+        its.bg = solid(st.accent)
     else:
         if hot != 0:
             its.bg = solid(argb(30, 255, 255, 255))
@@ -546,16 +546,16 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
             b = b + 1
     var bs = styleCopy(st)
     bs.corner = 6
-    bs.bg = fill("#0F172A")
+    bs.bg = solid(mixColor(st.bg.c0, st.fg, 8))
     bs.border = solid(fade(st.fg, 30))
     bs.borderW = 1
     if hot != 0:
-        bs.border = fill("#2563EB")
+        bs.border = solid(st.accent)
     dlRect(u.dl, rect[0], rect[1], rect[2], h, bs)
     dlText(u.dl, rect[0] + 6, rect[1] + 5, out, st.fg)
     if hot != 0:
         var caret = styleCopy(bs)
-        caret.bg = fill("#2563EB")
+        caret.bg = solid(st.accent)
         caret.corner = 0
         dlRect(u.dl, rect[0] + 6 + textWidth(u.font, out) + 1, rect[1] + 4, 1, u.font.rows, caret)
     return out
