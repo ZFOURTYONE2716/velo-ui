@@ -622,6 +622,9 @@ dfn uiInputCore(u: Ui, value: Str, w: Int, hint: Str) -> Str:
     if focused != false:
         if u.cursor < 0 or u.cursor > len(out):
             u.cursor = len(out)
+        // Enter ends editing: the field loses focus (the app keeps the value)
+        if u.inp.enter > 0:
+            u.focusId = 0 - 1
         // arrows: shift extends the selection, plain arrows collapse it
         var lf = 0
         while lf < u.inp.left:
