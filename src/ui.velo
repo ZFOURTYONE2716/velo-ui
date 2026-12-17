@@ -26,9 +26,11 @@ struct Input:
     end: Int
     shift: Int
     ctrl: Int
+    copy: Int
+    paste: Int
 
 dfn inputNew() -> Input:
-    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 // --- layout: a stack of containers; widgets claim space from the top one ---
 
@@ -66,13 +68,15 @@ struct Ui:
     dt: Int
     cursor: Int
     sel: Int
+    clip: Str
+    paste: Str
 
 dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     var styles = make_array(0, styleBase())
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0, 0, 0 - 1)
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0, 0, 0 - 1, "", "")
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
@@ -628,7 +632,7 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
                 u.sel = 0
                 u.cursor = len(out)
         // the next edit replaces the selection
-        if u.sel >= 0 and (u.inp.nChars > 0 or u.inp.back > 0):
+        if u.sel >= 0 and (u.inp.nChars > 0 or u.inp.back > 0 or u.inp.paste > 0):
             var a0 = u.sel
             var b0 = u.cursor
             if a0 > b0:
@@ -637,6 +641,21 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
             out = slice(out, 0, a0) + slice(out, b0, len(out))
             u.cursor = a0
             u.sel = 0 - 1
+        if u.inp.copy > 0:
+            if u.sel >= 0:
+                var ca = u.sel
+                var cb = u.cursor
+                if ca > cb:
+                    ca = u.cursor
+                    cb = u.sel
+                u.clip = slice(out, ca, cb)
+            else:
+                u.clip = out
+        if u.inp.paste > 0:
+            var pt = u.paste
+            out = slice(out, 0, u.cursor) + pt + slice(out, u.cursor, len(out))
+            u.cursor = u.cursor + len(pt)
+            u.paste = ""
         var i = 0
         while i < u.inp.nChars:
             var ch = str_from_bytes(make_array(1, u.inp.chars[i]))

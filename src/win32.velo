@@ -83,6 +83,8 @@ struct Win:
     tab: Int
     shift: Int
     ctrl: Int
+    copy: Int
+    paste: Int
     left: Int
     right: Int
     home: Int
@@ -126,7 +128,7 @@ dfn winOpen(w: Int, h: Int, title: Str) -> Win:
     unsafe:
         ShowWindow(@pfrombits(hw), SW_SHOW)
         UpdateWindow(@pfrombits(hw))
-    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 // winPoll pumps messages and refreshes size and input state. Returns 0 when
 // the window has been closed (or Esc was pressed).
@@ -159,6 +161,11 @@ dfn winPoll(win: Win) -> Int:
                     win.presses = win.presses + 1
                 if m == WM_CHAR:
                     var wc = @load_u64(@pfrombits(@pbits(win.msg) + 16))
+                    // ctrl+c / ctrl+v arrive as control characters
+                    if wc == 3:
+                        win.copy = win.copy + 1
+                    if wc == 22:
+                        win.paste = win.paste + 1
                     if wc >= 32 and wc < 127:
                         if win.nChars < len(win.chars):
                             win.chars[win.nChars] = wc
@@ -253,3 +260,63 @@ dfn winPresent(win: Win, fb: [Int]) -> Int:
         copied = StretchDIBits(@pfrombits(dc), 0, 0, win.cw, win.ch, 0, 0, win.cw, win.ch, win.dib, win.bi, 0, SRCCOPY)
         ReleaseDC(@pfrombits(win.hwnd), @pfrombits(dc))
     return copied
+// --- clipboard ---
+
+extern "user32":
+    dfn OpenClipboard(h: Ptr) -> Int
+    dfn CloseClipboard() -> Int
+    dfn GetClipboardData(fmt: Int) -> Ptr
+    dfn SetClipboardData(fmt: Int, h: Ptr) -> Ptr
+    dfn EmptyClipboard() -> Int
+
+extern "kernel32":
+    dfn GlobalAlloc(flags: Int, size: Int) -> Ptr
+    dfn GlobalLock(h: Ptr) -> Ptr
+    dfn GlobalUnlock(h: Ptr) -> Int
+
+const CF_TEXT = 1
+const GMEM_MOVEABLE = 2
+
+// winClipGet returns the clipboard text ("" when empty or unavailable).
+dfn winClipGet() -> Str:
+    var out = ""
+    unsafe:
+        if OpenClipboard(@pfrombits(0)) != 0:
+            var h = GetClipboardData(CF_TEXT)
+            if @pbits(h) != 0:
+                var p = GlobalLock(h)
+                var i = 0
+                var done = 0
+                while done == 0:
+                    var b = @load_u8(p)
+                    if b == 0 or i > 65535:
+                        done = 1
+                    else:
+                        out = out + str_from_bytes(make_array(1, b))
+                        p = @pfrombits(@pbits(p) + 1)
+                        i = i + 1
+                GlobalUnlock(h)
+            CloseClipboard()
+    return out
+
+// winClipSet replaces the clipboard text; returns 1 on success.
+dfn winClipSet(s: Str) -> Int:
+    unsafe:
+        if OpenClipboard(@pfrombits(0)) == 0:
+            return 0
+        EmptyClipboard()
+        var h = GlobalAlloc(GMEM_MOVEABLE, len(s) + 1)
+        if @pbits(h) == 0:
+            CloseClipboard()
+            return 0
+        var p = GlobalLock(h)
+        var i = 0
+        while i < len(s):
+            @store_u8(p, s[i])
+            p = @pfrombits(@pbits(p) + 1)
+            i = i + 1
+        @store_u8(p, 0)
+        GlobalUnlock(h)
+        SetClipboardData(CF_TEXT, h)
+        CloseClipboard()
+    return 1
