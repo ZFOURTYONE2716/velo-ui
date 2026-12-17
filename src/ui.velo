@@ -567,7 +567,21 @@ dfn uiImage(u: Ui, im: Image, w: Int, h: Int) -> Unit:
     var rect = uiAlloc(u, w, h)
     dlImage(u.dl, rect[0], rect[1], rect[2], rect[3], im)
 
+// uiTooltip draws a tooltip on the popup layer, so it floats above every
+// widget no matter where the call sits in the frame.
 dfn uiTooltip(u: Ui, text: Str) -> Unit:
+    if u.inPop != 0:
+        uiTooltipAt(u, text)
+        return
+    var tmpDl = u.dl
+    u.dl = u.popDl
+    u.popDl = tmpDl
+    uiTooltipAt(u, text)
+    var backDl = u.dl
+    u.dl = u.popDl
+    u.popDl = backDl
+
+dfn uiTooltipAt(u: Ui, text: Str) -> Unit:
     var tw = textWidth(u.font, text)
     var x = u.inp.mx + 12
     var y = u.inp.my + 12
