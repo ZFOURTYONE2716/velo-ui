@@ -70,13 +70,14 @@ struct Ui:
     sel: Int
     clip: Str
     paste: Str
+    animating: Int
 
 dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     var styles = make_array(0, styleBase())
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0, 0, 0 - 1, "", "")
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0, 0, 0 - 1, "", "", 0)
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
@@ -84,6 +85,7 @@ dfn uiFrame(u: Ui) -> Unit:
     u.dl.n = 0
     u.popDl.n = 0
     u.nextId = 0
+    u.animating = 0
     if u.inp.tab != 0:
         u.tabPending = 1
         u.inp.tab = 0
@@ -913,3 +915,13 @@ dfn uiGridBegin(u: Ui, cols: Int, rows: Int, cellW: Int, cellH: Int) -> Unit:
 dfn uiGridEnd(u: Ui) -> Unit:
     if len(u.conts) > 1:
         pop(u.conts)
+// uiAnimate marks the frame as animating: a widget (or the app, after using
+// uiTime) calls it when something keeps changing on its own, and the app can
+// then keep redrawing without waiting for input. The flag is cleared by the
+// next uiFrame, so it only covers the frame that asked for it.
+dfn uiAnimate(u: Ui) -> Unit:
+    u.animating = 1
+
+// uiAnimating reports whether the last frame asked for another one.
+dfn uiAnimating(u: Ui) -> Int:
+    return u.animating
