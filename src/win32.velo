@@ -14,6 +14,7 @@
 // starts its entry file with the #GUI-APPLICATION directive.
 
 extern "user32":
+    dfn IsWindow(h: Ptr) -> Int
     dfn RegisterClassA(cls: Ptr) -> Int
     dfn CreateWindowExA(ex: Int, cls: Ptr, title: Ptr, style: Int, x: Int, y: Int, w: Int, h: Int, parent: Ptr, menu: Ptr, inst: Ptr, param: Ptr) -> Ptr
     dfn ShowWindow(hw: Ptr, cmd: Int) -> Int
@@ -165,6 +166,10 @@ dfn winPoll(win: Win) -> Int:
         if got != 0:
             TranslateMessage(win.msg)
             DispatchMessageA(win.msg)
+    // a destroyed window ends the loop even when WM_QUIT was never seen
+    unsafe:
+        if IsWindow(@pfrombits(win.hwnd)) == 0:
+            win.quit = 1
     if win.quit != 0:
         return 0
     unsafe:
