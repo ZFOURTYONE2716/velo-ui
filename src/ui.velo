@@ -941,12 +941,12 @@ dfn uiTable(u: Ui, headers: [Str], cells: [Str], cols: Int, rowH: Int) -> Unit:
         hs.sh2 = noShadow()
         hs.corner = 0
         hs.pad = 0
-        hs.bg = solid(fade(st.accent, 25))
+        hs.bg = solid(fade(st.fg, 8))
         dlRect(u.dl, r[0], r[1], r[2], r[3], hs)
         var htxt = ""
         if i < len(headers):
             htxt = headers[i]
-        dlText(u.dl, r[0] + 6, r[1] + (rowH - u.font.rows) / 2, htxt, st.accent)
+        dlText(u.dl, r[0] + 10, r[1] + (rowH - u.font.rows) / 2, htxt, fade(st.fg, 60))
         i = i + 1
     i = 0
     while i < len(cells):
@@ -956,12 +956,13 @@ dfn uiTable(u: Ui, headers: [Str], cells: [Str], cols: Int, rowH: Int) -> Unit:
         cs.sh2 = noShadow()
         cs.corner = 0
         cs.pad = 0
-        if (i / cols) % 2 == 1:
-            cs.bg = solid(fade(st.fg, 8))
-        else:
-            cs.bg = solid(0)
+        cs.bg = solid(0)
         dlRect(u.dl, r[0], r[1], r[2], r[3], cs)
-        dlText(u.dl, r[0] + 6, r[1] + (rowH - u.font.rows) / 2, cells[i], st.fg)
+        // a hairline under every row instead of zebra shading
+        var ln = styleCopy(cs)
+        ln.bg = solid(fade(st.fg, 12))
+        dlRect(u.dl, r[0], r[1] + r[3] - 1, r[2], 1, ln)
+        dlText(u.dl, r[0] + 10, r[1] + (rowH - u.font.rows) / 2, cells[i], st.fg)
         i = i + 1
     uiGridEnd(u)
 
