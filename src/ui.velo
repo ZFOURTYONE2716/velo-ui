@@ -823,6 +823,41 @@ dfn uiToggle(u: Ui, on: Bool) -> Bool:
     dlRect(u.dl, kx, rect[1] + 3, 18, 18, knob)
     return val
 
+// uiModalBegin opens a centred modal dialog on the popup layer: the page is
+// dimmed and blocked (openId is set to id while it is open), the card has a
+// title and padded content. Returns whether it is open.
+dfn uiModalBegin(u: Ui, open: Bool, id: Int, title: Str, w: Int, h: Int) -> Bool:
+    if not open:
+        return false
+    var st = uiStyle(u)
+    var padded = styleCopy(st)
+    padded.pad = 14
+    push(u.styles, padded)
+    var mx = (u.w - w) / 2
+    var my = (u.h - h) / 2
+    uiPopupBegin(u, mx, my, w, h)
+    u.openId = id
+    var dim = styleCopy(st)
+    dim.bg = solid(argb(130, 0, 0, 0))
+    dim.corner = 0
+    dim.pad = 0
+    dim.borderW = 0
+    dim.sh = noShadow()
+    dim.sh2 = noShadow()
+    dlRect(u.dl, 0 - mx, 0 - my, u.w, u.h, dim)
+    var card = styleCopy(st)
+    card.corner = 12
+    card.pad = 0
+    dlRect(u.dl, 0, 0, w, h, card)
+    uiLabel(u, title)
+    uiGap(u)
+    return true
+
+dfn uiModalEnd(u: Ui) -> Unit:
+    uiPopupEnd(u)
+    pop(u.styles)
+    u.openId = 0 - 1
+
 // uiTabs is a row of tab buttons; it returns the selected index.
 dfn uiTabs(u: Ui, labels: [Str], selected: Int) -> Int:
     var st = uiStyle(u)
