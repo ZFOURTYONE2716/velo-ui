@@ -1,0 +1,182 @@
+// pkg:ui - paint: colors, Paint, Shadow and Style.
+//
+// Style is free-form data: every field is a plain value, and the with*
+// helpers return new values because a Velo struct is a reference.
+// --- color: 0xAARRGGBB ---
+
+dfn argb(a: Int, r: Int, g: Int, b: Int) -> Int:
+    return (a << 24) | (r << 16) | (g << 8) | b
+
+dfn cAlpha(c: Int) -> Int:
+    return (c >> 24) & 255
+
+dfn cRed(c: Int) -> Int:
+    return (c >> 16) & 255
+
+dfn cGreen(c: Int) -> Int:
+    return (c >> 8) & 255
+
+dfn cBlue(c: Int) -> Int:
+    return c & 255
+
+dfn cLerp(a: Int, b: Int, t: Int) -> Int:
+    return a + (b - a) * t / 255
+
+// mixColor blends two colors; t is 0..255.
+dfn mixColor(a: Int, b: Int, t: Int) -> Int:
+    return argb(cLerp(cAlpha(a), cAlpha(b), t), cLerp(cRed(a), cRed(b), t), cLerp(cGreen(a), cGreen(b), t), cLerp(cBlue(a), cBlue(b), t))
+
+dfn clamp255(v: Int) -> Int:
+    if v < 0:
+        return 0
+    if v > 255:
+        return 255
+    return v
+
+dfn brighten(c: Int, amt: Int) -> Int:
+    return argb(cAlpha(c), clamp255(cRed(c) + amt), clamp255(cGreen(c) + amt), clamp255(cBlue(c) + amt))
+
+dfn withAlpha(c: Int, a: Int) -> Int:
+    return (c & 16777215) | (a << 24)
+
+dfn hexDigit(c: Int) -> Int:
+    if c >= 48 and c <= 57:
+        return c - 48
+    if c >= 97 and c <= 102:
+        return c - 87
+    if c >= 65 and c <= 70:
+        return c - 55
+    return 0
+
+dfn hexPair(s: Str, i: Int) -> Int:
+    return hexDigit(s[i]) * 16 + hexDigit(s[i + 1])
+
+// color parses a CSS-style hex color: #RGB, #RGBA, #RRGGBB or #RRGGBBAA
+// (alpha last, like CSS) and returns the internal 0xAARRGGBB.
+dfn color(hex: Str) -> Int:
+    var s = hex
+    if len(s) > 0 and s[0] == 35:
+        s = slice(s, 1, len(s))
+    var n = len(s)
+    if n == 3:
+        return argb(255, hexDigit(s[0]) * 17, hexDigit(s[1]) * 17, hexDigit(s[2]) * 17)
+    if n == 4:
+        return argb(hexDigit(s[3]) * 17, hexDigit(s[0]) * 17, hexDigit(s[1]) * 17, hexDigit(s[2]) * 17)
+    if n == 6:
+        return argb(255, hexPair(s, 0), hexPair(s, 2), hexPair(s, 4))
+    if n == 8:
+        return argb(hexPair(s, 6), hexPair(s, 0), hexPair(s, 2), hexPair(s, 4))
+    return 0
+
+// fade scales a color's alpha: fade(c, 60) is 60% opacity, like CSS.
+dfn fade(c: Int, pct: Int) -> Int:
+    var a = cAlpha(c) * pct / 100
+    if a < 0:
+        a = 0
+    if a > 255:
+        a = 255
+    return withAlpha(c, a)
+
+// --- paint: solid or gradient fill ---
+
+const PAINT_SOLID = 0
+const PAINT_VGRAD = 1
+const PAINT_HGRAD = 2
+
+struct Paint:
+    kind: Int
+    c0: Int
+    c1: Int
+
+dfn solid(c: Int) -> Paint:
+    return Paint(PAINT_SOLID, c, c)
+
+dfn vgrad(c0: Int, c1: Int) -> Paint:
+    return Paint(PAINT_VGRAD, c0, c1)
+
+dfn hgrad(c0: Int, c1: Int) -> Paint:
+    return Paint(PAINT_HGRAD, c0, c1)
+
+dfn noPaint() -> Paint:
+    return Paint(PAINT_SOLID, 0, 0)
+
+// fill is solid() from a hex string: fill("#38BDF8").
+dfn fill(hex: Str) -> Paint:
+    return solid(color(hex))
+
+// --- shadow: inner or outer, soft edge of `blur` pixels ---
+
+struct Shadow:
+    color: Int
+    dx: Int
+    dy: Int
+    blur: Int
+    inner: Int
+
+dfn noShadow() -> Shadow:
+    return Shadow(0, 0, 0, 0, 0)
+
+dfn dropShadow(c: Int, dx: Int, dy: Int, blur: Int) -> Shadow:
+    return Shadow(c, dx, dy, blur, 0)
+
+dfn innerShadow(c: Int, dx: Int, dy: Int, blur: Int) -> Shadow:
+    return Shadow(c, dx, dy, blur, 1)
+
+// --- style: every field is a plain value the user may set ---
+
+struct Style:
+    bg: Paint
+    fg: Int
+    corner: Int
+    border: Paint
+    borderW: Int
+    sh: Shadow
+    sh2: Shadow
+    blur: Int
+    pad: Int
+    gap: Int
+
+dfn styleBase() -> Style:
+    return Style(solid(0), argb(255, 232, 238, 247), 0, noPaint(), 0, noShadow(), noShadow(), 0, 8, 6)
+
+// with* helpers return a NEW style; a Velo struct is a reference, so
+// mutating the argument would corrupt the caller's value.
+dfn withBg(s: Style, p: Paint) -> Style:
+    return Style(p, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+dfn withFg(s: Style, c: Int) -> Style:
+    return Style(s.bg, c, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+dfn withCorner(s: Style, r: Int) -> Style:
+    return Style(s.bg, s.fg, r, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+dfn withBorder(s: Style, p: Paint, w: Int) -> Style:
+    return Style(s.bg, s.fg, s.corner, p, w, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+dfn withShadow(s: Style, sh: Shadow) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, sh, s.sh2, s.blur, s.pad, s.gap)
+
+dfn withShadow2(s: Style, sh: Shadow) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, sh, s.blur, s.pad, s.gap)
+
+dfn withBlur(s: Style, b: Int) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, b, s.pad, s.gap)
+
+dfn withPad(s: Style, p: Int) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, p, s.gap)
+
+dfn withGap(s: Style, gp: Int) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, gp)
+
+dfn styleCopy(s: Style) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+// --- text ---
+
+dfn textWidth(fo: Font, s: Str) -> Int:
+    var w = 0
+    var i = 0
+    while i < len(s):
+        w = w + fontAdvance(fo, s[i])
+        i = i + 1
+    return w

@@ -43,6 +43,7 @@ const WM_LBUTTONDOWN = 513
 const WM_LBUTTONUP = 514
 const WM_MOUSEMOVE = 512
 const WM_CHAR = 258
+const WM_MOUSEWHEEL = 522
 const VK_BACK = 8
 const VK_RETURN = 13
 const PM_REMOVE = 1
@@ -70,6 +71,7 @@ struct Win:
     nChars: Int
     back: Int
     enter: Int
+    wheel: Int
 
 dfn wndProc(hw: Ptr, msg: Int, wp: Int, lp: Int) -> Ptr:
     if msg == WM_DESTROY:
@@ -109,7 +111,7 @@ dfn winOpen(w: Int, h: Int, title: Str) -> Win:
     unsafe:
         ShowWindow(@pfrombits(hw), SW_SHOW)
         UpdateWindow(@pfrombits(hw))
-    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0)
+    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0)
 
 // winPoll pumps messages and refreshes size and input state. Returns 0 when
 // the window has been closed (or Esc was pressed).
@@ -148,6 +150,12 @@ dfn winPoll(win: Win) -> Int:
                         else:
                             push(win.chars, wc)
                         win.nChars = win.nChars + 1
+                if m == WM_MOUSEWHEEL:
+                    var wpm = @load_u64(@pfrombits(@pbits(win.msg) + 16))
+                    var delta = (wpm >> 16) & 65535
+                    if delta >= 32768:
+                        delta = delta - 65536
+                    win.wheel = win.wheel + delta / 120
                 if m == WM_KEYDOWN:
                     var vk = @load_u64(@pfrombits(@pbits(win.msg) + 16))
                     if vk == VK_BACK:
