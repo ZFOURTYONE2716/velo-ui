@@ -267,10 +267,21 @@ dfn paintAt(kind: Int, c0: Int, c1: Int, px: Int, py: Int, x: Int, y: Int, w: In
 dfn rasterFill(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, kind: Int, c0: Int, c1: Int) -> Unit:
     if w <= 0 or h <= 0:
         return
+    // pixels provably inside the shape skip the SDF: in the straight bands
+    // of a rounded rect the coverage is exactly one
+    var ix0 = x + rad
+    var ix1 = x + w - rad
+    var iy0 = y + rad
+    var iy1 = y + h - rad
     var py = y
     while py < y + h:
         var px = x
         while px < x + w:
+            if px >= x + 1 and px < x + w - 1 and py >= y + 1 and py < y + h - 1:
+                if (px >= ix0 and px < ix1) or (py >= iy0 and py < iy1):
+                    rasterBlit(r, px, py, paintAt(kind, c0, c1, px, py, x, y, w, h), 255)
+                    px = px + 1
+                    continue
             var d = rectSd(px, py, x, y, w, h, rad)
             var cov = 0.0 - d + 0.5
             if cov > 0.0:
