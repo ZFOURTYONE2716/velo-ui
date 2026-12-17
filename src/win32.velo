@@ -89,6 +89,7 @@ struct Win:
     copy: Int
     paste: Int
     dirty: Int
+    esc: Int
     left: Int
     right: Int
     home: Int
@@ -97,8 +98,7 @@ struct Win:
 dfn wndProc(hw: Ptr, msg: Int, wp: Int, lp: Int) -> Ptr:
     if msg == WM_DESTROY:
         PostQuitMessage(0)
-    if msg == WM_KEYDOWN and wp == VK_ESCAPE:
-        PostQuitMessage(0)
+
     return DefWindowProcA(hw, msg, wp, lp)
 
 dfn zterm(s: Str) -> Str:
@@ -132,7 +132,7 @@ dfn winOpen(w: Int, h: Int, title: Str) -> Win:
     unsafe:
         ShowWindow(@pfrombits(hw), SW_SHOW)
         UpdateWindow(@pfrombits(hw))
-    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 // winPoll pumps messages and refreshes size and input state. Returns 0 when
 // the window has been closed (or Esc was pressed).
@@ -198,6 +198,8 @@ dfn winPoll(win: Win) -> Int:
                         win.enter = win.enter + 1
                     if vk == VK_TAB:
                         win.tab = win.tab + 1
+                    if vk == VK_ESCAPE:
+                        win.esc = win.esc + 1
                     if vk == VK_LEFT:
                         win.left = win.left + 1
                     if vk == VK_RIGHT:
