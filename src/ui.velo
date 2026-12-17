@@ -865,6 +865,52 @@ dfn uiModalEnd(u: Ui) -> Unit:
     uiPopupEnd(u)
     pop(u.styles)
 
+// uiScrollbar is a draggable scroll bar: it returns the offset the user
+// dragged to (the app keeps it, the same as with the wheel).
+dfn uiScrollbar(u: Ui, offset: Int, content: Int, viewH: Int) -> Int:
+    var st = uiStyle(u)
+    var rect = uiAlloc(u, 8, viewH)
+    var id = u.nextId
+    u.nextId = u.nextId + 1
+    var hot = uiHot(u, rect)
+    if hot != 0 and u.inp.click != 0:
+        u.activeId = id
+    var maxOff = content - viewH
+    if maxOff < 0:
+        maxOff = 0
+    var off = offset
+    if off > maxOff:
+        off = maxOff
+    if off < 0:
+        off = 0
+    if u.activeId == id and u.inp.down != 0 and maxOff > 0:
+        var rel = u.inp.my - rect[1]
+        if rel < 0:
+            rel = 0
+        if rel > viewH:
+            rel = viewH
+        off = rel * maxOff / viewH
+    var track = styleCopy(st)
+    track.corner = 4
+    track.pad = 0
+    track.borderW = 0
+    track.sh = noShadow()
+    track.sh2 = noShadow()
+    track.bg = solid(fade(st.fg, 15))
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], track)
+    var thumbH = viewH
+    if content > viewH:
+        thumbH = viewH * viewH / content
+    if thumbH < 16:
+        thumbH = 16
+    var ty = rect[1]
+    if maxOff > 0:
+        ty = rect[1] + off * (viewH - thumbH) / maxOff
+    var thumb = styleCopy(track)
+    thumb.bg = solid(fade(st.accent, 70))
+    dlRect(u.dl, rect[0], ty, rect[2], thumbH, thumb)
+    return off
+
 // uiTable draws a header row and a cell grid (cells are row-major, cols
 // columns wide) with alternating row shading.
 dfn uiTable(u: Ui, headers: [Str], cells: [Str], cols: Int, rowH: Int) -> Unit:
