@@ -814,6 +814,37 @@ dfn uiToggle(u: Ui, on: Bool) -> Bool:
     dlRect(u.dl, kx, rect[1] + 3, 18, 18, knob)
     return val
 
+// uiTabs is a row of tab buttons; it returns the selected index.
+dfn uiTabs(u: Ui, labels: [Str], selected: Int) -> Int:
+    var st = uiStyle(u)
+    var now = selected
+    uiRowSized(u, u.font.rows + 10)
+    var i = 0
+    while i < len(labels):
+        var tw = textWidth(u.font, labels[i])
+        var rect = uiAlloc(u, tw + 20, u.font.rows + 10)
+        var hot = uiHot(u, rect)
+        if hot != 0 and u.inp.click != 0:
+            now = i
+        var ts = styleCopy(st)
+        ts.pad = 0
+        ts.corner = 6
+        ts.borderW = 0
+        ts.sh = noShadow()
+        ts.sh2 = noShadow()
+        if i == selected:
+            ts.bg = solid(fade(st.accent, 35))
+        else:
+            ts.bg = solid(0)
+        dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], ts)
+        var fg = st.fg
+        if i == selected:
+            fg = st.accent
+        dlText(u.dl, rect[0] + 10, rect[1] + 5, labels[i], fg)
+        i = i + 1
+    uiRowEnd(u)
+    return now
+
 // uiBadge is a small pill label for status and counts.
 dfn uiBadge(u: Ui, text: Str) -> Unit:
     var st = uiStyle(u)
