@@ -3,6 +3,7 @@
 // same widgets, renders each to a framebuffer, and prints a hash plus writes a
 // PPM for inspection. No window, no GPU - the point of the draw-list split.
 import "pkg:ui"
+import "std:fs"
 
 const W = 420
 const H = 260
@@ -14,7 +15,7 @@ fn testFont() -> Font:
     var fontArgs = args()
     if len(fontArgs) > 0:
         path = fontArgs[0]
-    return fontOpen(path, 12)
+    return fontOpen(read_bytes(path), 12)
 
 fn hashFb(fb: [Int]) -> Int:
     var h = 2166136261

@@ -162,7 +162,7 @@ fn drawControls(u: Ui, c: Controls) -> Controls:
 // click or drag bug is pinned down deterministically.
 fn sim() -> Int:
     eprintln("sim start")
-    var u = uiNew(W, H, fontOpen(fontPath(), 12))
+    var u = uiNew(W, H, fontOpen(read_bytes(fontPath()), 12))
     eprintln("ui ready")
     var ctl = Controls("", false, 1, 40, 0)
     var script: [Int] = [36, 116, 0, 0, 36, 116, 1, 1, 36, 116, 0, 0, 36, 142, 0, 0, 36, 142, 1, 1, 36, 142, 0, 0, 60, 233, 0, 0, 60, 233, 1, 1, 60, 233, 0, 0, 60, 261, 0, 0, 60, 261, 1, 1, 60, 261, 0, 0, 150, 167, 1, 1, 200, 167, 1, 0, 260, 167, 1, 0, 260, 167, 0, 0]
@@ -182,7 +182,7 @@ fn sim() -> Int:
     return 0
 
 fn shot(styleName: Str) -> Int:
-    var u = uiNew(W, H, fontOpen(fontPath(), 12))
+    var u = uiNew(W, H, fontOpen(read_bytes(fontPath()), 12))
     var styles = sceneStyles(styleName)
     u.styles[0] = styles[0]
     drawBackdrop(u, styleName)
@@ -230,7 +230,7 @@ fn main() -> Int:
         return shot(styleName)
     var win = winOpen(900, 640, "Velocode UI")
     var styles = sceneStyles(styleName)
-    var u = uiNew(win.cw, win.ch, fontOpen(fontPath(), 12))
+    var u = uiNew(win.cw, win.ch, fontOpen(read_bytes(fontPath()), 12))
     u.styles[0] = styles[0]
     var r = rasterNew(u.w, u.h, u.font)
     var hits = 0

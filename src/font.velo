@@ -5,7 +5,6 @@
 // size the Font was opened with, then cached. That also means one font works
 // at every size instead of a bitmap baked for one.
 
-import "std:fs"
 
 struct Font:
     data: [Int]
@@ -407,9 +406,10 @@ fn fontRasterGlyph(fo: Font, gid: Int) -> [Int]:
         py = py + 1
     return out
 
-// fontOpen parses a TTF file (any installed font) at a pixel size.
-fn fontOpen(path: Str, px: Int) -> Font:
-    var b = read_bytes(path)
+// fontOpen parses a TrueType file (any installed font) at a pixel size. The
+// bytes are passed in rather than read from a path so the package depends on
+// nothing but the language core - the application does the file I/O.
+fn fontOpen(b: [Int], px: Int) -> Font:
     var headOff = fontFindTable(b, 1751474532)
     var hheaOff = fontFindTable(b, 1751672161)
     var hmtxOff = fontFindTable(b, 1752003704)
