@@ -1,1 +1,5 @@
 * text=auto eol=lf
+
+# GitHub's language bar comes from linguist statistics: label the sources.
+*.velo linguist-language=Velocode
+*.velo linguist-detectable=true
