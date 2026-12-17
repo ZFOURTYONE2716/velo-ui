@@ -1283,9 +1283,11 @@ dfn uiLabelWrap(u: Ui, text: Str, w: Int) -> Unit:
 // (rendered before everything else) by uiPanelAutoEnd, which returns the
 // final height and advances the parent by it.
 dfn uiPanelAutoBegin(u: Ui, w: Int) -> Unit:
-    var c = uiTop(u)
+    // the container takes its padding and gap from the current style, not
+    // from the parent container
+    var st = uiStyle(u)
     var rect = uiAlloc(u, w, 0)
-    push(u.conts, Cont(rect[0], rect[1], rect[2], 0, 0, 0, c.gap, c.pad, 0, 0, 0, 0))
+    push(u.conts, Cont(rect[0], rect[1], rect[2], 0, 0, 0, st.gap, st.pad, 0, 0, 0, 0))
 
 dfn uiPanelAutoEnd(u: Ui) -> Int:
     var c = uiTop(u)
