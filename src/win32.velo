@@ -45,6 +45,7 @@ const WM_LBUTTONUP = 514
 const WM_MOUSEMOVE = 512
 const WM_CHAR = 258
 const WM_MOUSEWHEEL = 522
+const VK_TAB = 9
 const VK_BACK = 8
 const VK_RETURN = 13
 const PM_REMOVE = 1
@@ -73,6 +74,7 @@ struct Win:
     back: Int
     enter: Int
     wheel: Int
+    tab: Int
 
 dfn wndProc(hw: Ptr, msg: Int, wp: Int, lp: Int) -> Ptr:
     if msg == WM_DESTROY:
@@ -112,7 +114,7 @@ dfn winOpen(w: Int, h: Int, title: Str) -> Win:
     unsafe:
         ShowWindow(@pfrombits(hw), SW_SHOW)
         UpdateWindow(@pfrombits(hw))
-    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0)
+    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0, 0)
 
 // winPoll pumps messages and refreshes size and input state. Returns 0 when
 // the window has been closed (or Esc was pressed).
@@ -163,6 +165,8 @@ dfn winPoll(win: Win) -> Int:
                         win.back = win.back + 1
                     if vk == VK_RETURN:
                         win.enter = win.enter + 1
+                    if vk == VK_TAB:
+                        win.tab = win.tab + 1
         if got != 0:
             TranslateMessage(win.msg)
             DispatchMessageA(win.msg)
