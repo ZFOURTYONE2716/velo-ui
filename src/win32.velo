@@ -15,6 +15,7 @@
 
 extern "user32":
     dfn IsWindow(h: Ptr) -> Int
+    dfn AdjustWindowRect(r: Ptr, style: Int, menu: Int) -> Int
     dfn RegisterClassA(cls: Ptr) -> Int
     dfn CreateWindowExA(ex: Int, cls: Ptr, title: Ptr, style: Int, x: Int, y: Int, w: Int, h: Int, parent: Ptr, menu: Ptr, inst: Ptr, param: Ptr) -> Ptr
     dfn ShowWindow(hw: Ptr, cmd: Int) -> Int
@@ -130,8 +131,20 @@ dfn winOpen(w: Int, h: Int, title: Str) -> Win:
         eprintln("winOpen: RegisterClassA failed")
     var t = zterm(title)
     var hw = 0
+    // w and h are the CLIENT size the app draws into: the window rectangle
+    // also holds the border and the caption, so it is adjusted first
+    var outW = w
+    var outH = h
     unsafe:
-        hw = @pbits(CreateWindowExA(0, @str_ptr(clsName), @str_ptr(t), WS_OVERLAPPEDWINDOW, 80, 60, w, h, @pfrombits(0), @pfrombits(0), @pfrombits(hInstB), @pfrombits(0)))
+        var rct = @alloc(16)
+        @store_u32(rct, 0)
+        @store_u32(@pfrombits(@pbits(rct) + 4), 0)
+        @store_u32(@pfrombits(@pbits(rct) + 8), w)
+        @store_u32(@pfrombits(@pbits(rct) + 12), h)
+        AdjustWindowRect(rct, WS_OVERLAPPEDWINDOW, 0)
+        outW = @load_u32(@pfrombits(@pbits(rct) + 8)) - @load_u32(rct)
+        outH = @load_u32(@pfrombits(@pbits(rct) + 12)) - @load_u32(@pfrombits(@pbits(rct) + 4))
+        hw = @pbits(CreateWindowExA(0, @str_ptr(clsName), @str_ptr(t), WS_OVERLAPPEDWINDOW, 80, 60, outW, outH, @pfrombits(0), @pfrombits(0), @pfrombits(hInstB), @pfrombits(0)))
     unsafe:
         ShowWindow(@pfrombits(hw), SW_SHOW)
         UpdateWindow(@pfrombits(hw))
