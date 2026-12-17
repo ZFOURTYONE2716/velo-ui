@@ -75,13 +75,15 @@ struct Ui:
     clip: Str
     paste: Str
     animating: Int
+    storeIds: [Int]
+    storeVals: [Int]
 
 dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     var styles = make_array(0, styleBase())
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, dlNew(), 0, make_array(0, 0), 0 - 1, 0, 0, 0, 0, 0 - 1, "", "", 0)
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, dlNew(), 0, make_array(0, 0), 0 - 1, 0, 0, 0, 0, 0 - 1, "", "", 0, make_array(0, 0), make_array(0, 0))
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
@@ -1344,3 +1346,58 @@ dfn uiDebugDraw(u: Ui) -> Unit:
         dlRect(u.dl, rx, ry, 1, rh, line)
         dlRect(u.dl, rx + rw - 1, ry, 1, rh, line)
         i = i + 4
+// --- retained values ---
+// Immediate mode hands every value back to the app, but most controls only
+// need "remember what I did last frame" - the context can do that, keyed by
+// the widget id, so the app does not carry a state struct for each control.
+
+dfn uiStoredGet(u: Ui, id: Int, dflt: Int) -> Int:
+    var i = 0
+    while i < len(u.storeIds):
+        if u.storeIds[i] == id:
+            return u.storeVals[i]
+        i = i + 1
+    push(u.storeIds, id)
+    push(u.storeVals, dflt)
+    return dflt
+
+dfn uiStoredSet(u: Ui, id: Int, v: Int) -> Unit:
+    var i = 0
+    while i < len(u.storeIds):
+        if u.storeIds[i] == id:
+            u.storeVals[i] = v
+            return
+        i = i + 1
+    push(u.storeIds, id)
+    push(u.storeVals, v)
+
+dfn boolToInt(b: Bool) -> Int:
+    if b:
+        return 1
+    return 0
+
+// uiToggleAuto keeps the switch value in the context: the app passes the
+// initial value once and reads the result every frame.
+dfn uiToggleAuto(u: Ui, dflt: Bool) -> Bool:
+    var id = u.nextId
+    u.nextId = u.nextId + 1
+    var cur = uiStoredGet(u, id, boolToInt(dflt)) != 0
+    var v = uiToggle(u, cur)
+    uiStoredSet(u, id, boolToInt(v))
+    return v
+
+dfn uiCheckAuto(u: Ui, label: Str, dflt: Bool) -> Bool:
+    var id = u.nextId
+    u.nextId = u.nextId + 1
+    var cur = uiStoredGet(u, id, boolToInt(dflt)) != 0
+    var v = uiCheckbox(u, label, cur)
+    uiStoredSet(u, id, boolToInt(v))
+    return v
+
+dfn uiSliderAuto(u: Ui, lo: Int, hi: Int, w: Int) -> Int:
+    var id = u.nextId
+    u.nextId = u.nextId + 1
+    var cur = uiStoredGet(u, id, lo)
+    var v = uiSlider(u, cur, lo, hi, w)
+    uiStoredSet(u, id, v)
+    return v
