@@ -126,7 +126,7 @@ the entry file selects the windows GUI subsystem so no console appears.
 import "pkg:ui"
 import "pkg:ui/win32"
 
-fn main() -> Int:
+dfn main() -> Int:
     var win = winOpen(900, 640, "My App")
     var u = uiNew(win.cw, win.ch, fontOpen(read_bytes("C:\\Windows\\Fonts\\segoeui.ttf"), 12))
     var r = rasterNew(u.w, u.h, u.font)

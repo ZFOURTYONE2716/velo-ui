@@ -14,27 +14,27 @@
 // starts its entry file with the #GUI-APPLICATION directive.
 
 extern "user32":
-    fn RegisterClassA(cls: Ptr) -> Int
-    fn CreateWindowExA(ex: Int, cls: Ptr, title: Ptr, style: Int, x: Int, y: Int, w: Int, h: Int, parent: Ptr, menu: Ptr, inst: Ptr, param: Ptr) -> Ptr
-    fn ShowWindow(hw: Ptr, cmd: Int) -> Int
-    fn UpdateWindow(hw: Ptr) -> Int
-    fn PeekMessageA(msg: Ptr, hw: Ptr, lo: Int, hi: Int, rem: Int) -> Int
-    fn TranslateMessage(msg: Ptr) -> Int
-    fn DispatchMessageA(msg: Ptr) -> Ptr
-    fn DefWindowProcA(hw: Ptr, m: Int, wp: Int, lp: Int) -> Ptr
-    fn PostQuitMessage(code: Int) -> Ptr
-    fn GetClientRect(hw: Ptr, rc: Ptr) -> Int
-    fn GetDC(hw: Ptr) -> Ptr
-    fn ReleaseDC(hw: Ptr, dc: Ptr) -> Int
-    fn GetKeyState(k: Int) -> Int
-    fn LoadCursorA(inst: Ptr, name: Ptr) -> Ptr
-    fn SetProcessDPIAware() -> Int
+    dfn RegisterClassA(cls: Ptr) -> Int
+    dfn CreateWindowExA(ex: Int, cls: Ptr, title: Ptr, style: Int, x: Int, y: Int, w: Int, h: Int, parent: Ptr, menu: Ptr, inst: Ptr, param: Ptr) -> Ptr
+    dfn ShowWindow(hw: Ptr, cmd: Int) -> Int
+    dfn UpdateWindow(hw: Ptr) -> Int
+    dfn PeekMessageA(msg: Ptr, hw: Ptr, lo: Int, hi: Int, rem: Int) -> Int
+    dfn TranslateMessage(msg: Ptr) -> Int
+    dfn DispatchMessageA(msg: Ptr) -> Ptr
+    dfn DefWindowProcA(hw: Ptr, m: Int, wp: Int, lp: Int) -> Ptr
+    dfn PostQuitMessage(code: Int) -> Ptr
+    dfn GetClientRect(hw: Ptr, rc: Ptr) -> Int
+    dfn GetDC(hw: Ptr) -> Ptr
+    dfn ReleaseDC(hw: Ptr, dc: Ptr) -> Int
+    dfn GetKeyState(k: Int) -> Int
+    dfn LoadCursorA(inst: Ptr, name: Ptr) -> Ptr
+    dfn SetProcessDPIAware() -> Int
 
 extern "gdi32":
-    fn StretchDIBits(dc: Ptr, xd: Int, yd: Int, wd: Int, hd: Int, xs: Int, ys: Int, ws: Int, hs: Int, bits: Ptr, bi: Ptr, usage: Int, rop: Int) -> Int
+    dfn StretchDIBits(dc: Ptr, xd: Int, yd: Int, wd: Int, hd: Int, xs: Int, ys: Int, ws: Int, hs: Int, bits: Ptr, bi: Ptr, usage: Int, rop: Int) -> Int
 
 extern "kernel32":
-    fn GetModuleHandleA(name: Ptr) -> Ptr
+    dfn GetModuleHandleA(name: Ptr) -> Ptr
 
 const WM_DESTROY = 2
 const WM_KEYDOWN = 256
@@ -71,17 +71,17 @@ struct Win:
     back: Int
     enter: Int
 
-fn wndProc(hw: Ptr, msg: Int, wp: Int, lp: Int) -> Ptr:
+dfn wndProc(hw: Ptr, msg: Int, wp: Int, lp: Int) -> Ptr:
     if msg == WM_DESTROY:
         PostQuitMessage(0)
     if msg == WM_KEYDOWN and wp == VK_ESCAPE:
         PostQuitMessage(0)
     return DefWindowProcA(hw, msg, wp, lp)
 
-fn zterm(s: Str) -> Str:
+dfn zterm(s: Str) -> Str:
     return s + str_from_bytes(make_array(1, 0))
 
-fn winOpen(w: Int, h: Int, title: Str) -> Win:
+dfn winOpen(w: Int, h: Int, title: Str) -> Win:
     // Real pixels, not DPI-virtualized ones: otherwise the bitmap blit is
     // stretched by the OS and circles and text look cut and blurry.
     SetProcessDPIAware()
@@ -117,7 +117,7 @@ fn winOpen(w: Int, h: Int, title: Str) -> Win:
 // that arrives while a frame is being drawn would otherwise be cleared
 // before the app ever saw it. The app resets nChars/back/enter after it has
 // consumed them, and tracks presses with its own counter.
-fn winPoll(win: Win) -> Int:
+dfn winPoll(win: Win) -> Int:
     var got = 1
     while got != 0:
         unsafe:
@@ -178,7 +178,7 @@ fn winPoll(win: Win) -> Int:
 // winPresent packs the framebuffer (8 bytes per pixel) into a 32bpp DIB (4
 // bytes per pixel, BGRA) and blits it into the window. Returns the number of
 // scan lines GDI reports as copied.
-fn winPresent(win: Win, fb: [Int]) -> Int:
+dfn winPresent(win: Win, fb: [Int]) -> Int:
     var n = win.cw * win.ch
     if win.cw * win.ch * 4 > win.dibSize:
         win.dib = @alloc(win.cw * win.ch * 4)
