@@ -880,7 +880,8 @@ dfn uiModalEnd(u: Ui) -> Unit:
 // dragged to (the app keeps it, the same as with the wheel).
 dfn uiScrollbar(u: Ui, offset: Int, content: Int, viewH: Int) -> Int:
     var st = uiStyle(u)
-    var rect = uiAlloc(u, 8, viewH)
+    // the hit area is 12 wide, the visual bar 8: an 8-wide target is hard to grab
+    var rect = uiAlloc(u, 12, viewH)
     var id = u.nextId
     u.nextId = u.nextId + 1
     var hot = uiHot(u, rect)
@@ -908,7 +909,8 @@ dfn uiScrollbar(u: Ui, offset: Int, content: Int, viewH: Int) -> Int:
     track.sh = noShadow()
     track.sh2 = noShadow()
     track.bg = solid(fade(st.fg, 15))
-    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], track)
+    var bx = rect[0] + 2
+    dlRect(u.dl, bx, rect[1], 8, rect[3], track)
     var thumbH = viewH
     if content > viewH:
         thumbH = viewH * viewH / content
@@ -919,7 +921,7 @@ dfn uiScrollbar(u: Ui, offset: Int, content: Int, viewH: Int) -> Int:
         ty = rect[1] + off * (viewH - thumbH) / maxOff
     var thumb = styleCopy(track)
     thumb.bg = solid(fade(st.accent, 70))
-    dlRect(u.dl, rect[0], ty, rect[2], thumbH, thumb)
+    dlRect(u.dl, bx, ty, 8, thumbH, thumb)
     return off
 
 // uiTable draws a header row and a cell grid (cells are row-major, cols
