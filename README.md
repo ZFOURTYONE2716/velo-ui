@@ -3,8 +3,10 @@
 A lightweight immediate-mode UI library for Velocode with its own software 2D
 rasterizer. Styling is free-form data: there are no fixed presets, every
 `Style` field can be set, and a style stack gives CSS-like inheritance for a
-scope. The only pixel-level surface is the `uiCanvas` widget, meant for image
+scope. The only pixel-level surface is the `uiCanvas` widget, for image
 editors and games.
+
+No dependency beyond the language core: the standard library is not needed.
 
 ## Install
 
@@ -12,17 +14,18 @@ editors and games.
 
 ```toml
 [dependencies]
-ui = { path = "../ui" }
-# or, once published:
-# ui = { github = "OWNER/ui@v0.1.0" }
+ui = { github = "ZFOURTYONE2716/velo-ui@master" }
 ```
 
-## Use
+`velocode install` fills `.velo/cache`, then `import "pkg:ui"` works.
+
+## Quick start
 
 ```velo
+import "std:fs"
 import "pkg:ui"
 
-var u = uiNew(800, 600, fontOpen("C:\\Windows\\Fonts\\segoeui.ttf", 12))
+var u = uiNew(800, 600, fontOpen(read_bytes("C:\\Windows\\Fonts\\segoeui.ttf"), 12))
 uiCardBegin(u, 320, 200)
 uiLabel(u, "Hello")
 uiHint(u, "dim text")
@@ -35,9 +38,9 @@ uiCardEnd(u)
 var fb = uiRender(u)   // [Int] 0xAARRGGBB, row by row
 ```
 
-Colors use the HTML/CSS hex form: `color("#38BDF8")`, `color("#38BDF880")`
-(alpha last), `fade(c, 60)` for 60% opacity, and `fill("#38BDF8")` for a solid
-`Paint` from hex.
+`fontOpen` takes the font file's bytes, so any TrueType font works and the
+application owns the file I/O. Glyphs are rasterized on demand at the size
+given to `fontOpen` and cached.
 
 ## Styling
 
@@ -65,8 +68,14 @@ st.bg = vgrad(color("#38BDF8AA"), color("#6366F1AA"))
 st.corner = 26
 ```
 
+Colors use the HTML/CSS hex form: `color("#38BDF8")`, `color("#38BDF880")`
+(alpha last), `fade(c, 60)` for 60% opacity, and `fill("#38BDF8")` for a solid
+`Paint` from hex.
+
 `uiPushStyle(u)` / `uiPopStyle(u)` open a style scope (the stack holds a
-copy, so the caller's value is never mutated).
+copy, so the caller's value is never mutated). `widgetStyleFrom(s)` builds the
+normal/hover/press variants a button uses, and `uiButtonWith(u, text, ws)`
+takes them explicitly.
 
 ## Layout
 
@@ -79,32 +88,60 @@ copy, so the caller's value is never mutated).
   space (overlays, badges).
 - `uiSpace(u, h)` / `uiGap(u)` add spacing.
 
+## Widgets
+
+`uiLabel`, `uiLabelStyled`, `uiHint`, `uiBox`, `uiButton`, `uiButtonWith`,
+`uiButtonPrimary`, `uiButtonFlat`, `uiCheckbox`, `uiRadio`, `uiSlider`,
+`uiProgress`, `uiSelectable`, `uiDivider`, `uiImage`, `uiTooltip`, `uiInput`
+(single-line text field), `uiPanelBegin`/`uiPanelEnd`, `uiCardBegin`/
+`uiCardEnd`, `uiCanvas`.
+
+## Canvas
+
+`uiCanvas(u, w, h)` (or `uiBackground(u)` for a full-window backdrop) returns a
+`Canvas` with `canvasRect`, `canvasPixel`, `canvasFill`, `canvasLine` and
+`canvasCircle` - still recorded into the draw list, so clipping, layering and
+the glass blur keep working.
+
 ## Architecture
 
-- `DrawList` holds neutral commands (rounded rect with paint, text, clip) in
-  parallel arrays - no struct per command, so a steady UI allocates nothing.
-  The UI core never touches the framebuffer, so a GPU backend can consume the
-  same list unchanged.
+- `DrawList` holds neutral commands (rounded rect with paint, text, image,
+  clip) in parallel arrays - no struct per command, so a steady UI allocates
+  nothing. The UI core never touches the framebuffer, so a GPU backend can
+  consume the same list unchanged.
 - The software rasterizer draws anti-aliased rounded rects from a signed
   distance field, gradients, soft inner/outer shadows, and backdrop blur for
-  glass. `uiRenderInto` reuses a `Raster`, which keeps memory flat.
-- Text is rasterized on demand from a real TrueType file (`fontOpen`), cached
-  per glyph: any installed font works at any pixel size.
+  glass. `uiRenderInto` reuses a `Raster`, which keeps memory flat across
+  frames.
 
 ## Window backend
 
-`pkg:ui/win32` (windows_x64) provides `winOpen`, `winPoll` and `winPresent`.
-An app that wants the windows GUI subsystem (no console window) starts its
-entry file with `#GUI-APPLICATION`.
+`pkg:ui/win32` (windows_x64) provides `winOpen`, `winPoll` and `winPresent`
+around a real Win32 window; `#GUI-APPLICATION` as the first prologue line of
+the entry file selects the windows GUI subsystem so no console appears.
 
-## Tests
+```velo
+#!/usr/bin/env velocode
+#GUI-APPLICATION
+import "pkg:ui"
+import "pkg:ui/win32"
 
-`tests/ui` (in the main repository) renders every style headlessly to a
-framebuffer and prints hashes plus PPM files - no window, no GPU:
-
-```
-velocode build tests/ui/src/main.velo -o build/uitest.exe
-build/uitest.exe
+fn main() -> Int:
+    var win = winOpen(900, 640, "My App")
+    var u = uiNew(win.cw, win.ch, fontOpen(read_bytes("C:\\Windows\\Fonts\\segoeui.ttf"), 12))
+    var r = rasterNew(u.w, u.h, u.font)
+    while winPoll(win) != 0:
+        uiFrame(u)
+        u.inp.mx = win.mx
+        u.inp.my = win.my
+        u.inp.click = win.click
+        uiPanelBegin(u, 320, 200)
+        uiLabel(u, "Hello")
+        uiButton(u, "OK")
+        uiPanelEnd(u)
+        uiRenderInto(u, r)
+        winPresent(win, r.fb)
+    return 0
 ```
 
 ## License
