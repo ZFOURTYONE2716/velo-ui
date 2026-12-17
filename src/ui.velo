@@ -920,6 +920,8 @@ dfn approach(cur: Int, target: Int, step: Int) -> Int:
 // one cell of cellW x cellH, left to right, top to bottom.
 dfn uiGridBegin(u: Ui, cols: Int, rows: Int, cellW: Int, cellH: Int) -> Unit:
     var c = uiTop(u)
+    if cols < 1:
+        cols = 1
     var gh = rows * (cellH + 8) - 8
     var rect = uiAlloc(u, c.w - c.pad * 2, gh)
     push(u.conts, Cont(rect[0], rect[1], rect[2], gh, 0, 2, 8, 0, 0, 0, cols, 0))
