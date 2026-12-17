@@ -865,6 +865,47 @@ dfn uiModalEnd(u: Ui) -> Unit:
     uiPopupEnd(u)
     pop(u.styles)
 
+// uiTable draws a header row and a cell grid (cells are row-major, cols
+// columns wide) with alternating row shading.
+dfn uiTable(u: Ui, headers: [Str], cells: [Str], cols: Int, rowH: Int) -> Unit:
+    if cols <= 0:
+        return
+    var st = uiStyle(u)
+    var cw = (uiTop(u).w - uiTop(u).pad * 2) / cols
+    var rows = (len(cells) + cols - 1) / cols
+    uiGridBegin(u, cols, rows + 1, cw, rowH)
+    var i = 0
+    while i < cols:
+        var r = uiAlloc(u, cw, rowH)
+        var hs = styleCopy(st)
+        hs.sh = noShadow()
+        hs.sh2 = noShadow()
+        hs.corner = 0
+        hs.pad = 0
+        hs.bg = solid(fade(st.accent, 25))
+        dlRect(u.dl, r[0], r[1], r[2], r[3], hs)
+        var htxt = ""
+        if i < len(headers):
+            htxt = headers[i]
+        dlText(u.dl, r[0] + 6, r[1] + (rowH - u.font.rows) / 2, htxt, st.accent)
+        i = i + 1
+    i = 0
+    while i < len(cells):
+        var r = uiAlloc(u, cw, rowH)
+        var cs = styleCopy(st)
+        cs.sh = noShadow()
+        cs.sh2 = noShadow()
+        cs.corner = 0
+        cs.pad = 0
+        if (i / cols) % 2 == 1:
+            cs.bg = solid(fade(st.fg, 8))
+        else:
+            cs.bg = solid(0)
+        dlRect(u.dl, r[0], r[1], r[2], r[3], cs)
+        dlText(u.dl, r[0] + 6, r[1] + (rowH - u.font.rows) / 2, cells[i], st.fg)
+        i = i + 1
+    uiGridEnd(u)
+
 // uiMenuBegin opens a context menu on the popup layer at (x, y) while id is
 // the open popup (nItems sizes the background up front). Items follow with
 // uiMenuItem and it is closed with uiMenuEnd.
