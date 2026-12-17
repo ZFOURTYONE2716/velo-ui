@@ -865,6 +865,44 @@ dfn uiModalEnd(u: Ui) -> Unit:
     uiPopupEnd(u)
     pop(u.styles)
 
+// uiMenuBegin opens a context menu on the popup layer at (x, y) while id is
+// the open popup (nItems sizes the background up front). Items follow with
+// uiMenuItem and it is closed with uiMenuEnd.
+dfn uiMenuBegin(u: Ui, open: Bool, id: Int, x: Int, y: Int, w: Int, nItems: Int) -> Bool:
+    if not open:
+        return false
+    var st = uiStyle(u)
+    var ih = u.font.rows + 8
+    var h = nItems * ih + 8
+    var padded = styleCopy(st)
+    padded.pad = 6
+    push(u.styles, padded)
+    var prevOpen = u.openId
+    uiPopupBegin(u, x, y, w, h)
+    u.conts[len(u.conts) - 1].ax = prevOpen
+    u.openId = id
+    var bg = styleCopy(st)
+    bg.corner = 8
+    bg.pad = 0
+    bg.borderW = 0
+    bg.sh = Shadow(argb(90, 0, 0, 0), 2, 4, 8, 0)
+    bg.sh2 = noShadow()
+    dlRect(u.dl, 0, 0, w, h, bg)
+    uiSpace(u, 4)
+    return true
+
+// uiMenuItem draws one entry; a click closes the menu.
+dfn uiMenuItem(u: Ui, label: Str) -> Bool:
+    var hit = uiSelectable(u, label, false)
+    if hit:
+        u.openId = 0 - 1
+    return hit
+
+dfn uiMenuEnd(u: Ui) -> Unit:
+    u.openId = u.conts[len(u.conts) - 1].ax
+    uiPopupEnd(u)
+    pop(u.styles)
+
 // uiTabs is a row of tab buttons; it returns the selected index.
 dfn uiTabs(u: Ui, labels: [Str], selected: Int) -> Int:
     var st = uiStyle(u)
