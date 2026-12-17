@@ -935,3 +935,33 @@ dfn uiAnimate(u: Ui) -> Unit:
 // uiAnimating reports whether the last frame asked for another one.
 dfn uiAnimating(u: Ui) -> Int:
     return u.animating
+// uiLabelWrap draws text wrapped at word boundaries to width w: the lines are
+// measured first so the widget claims exactly the height it needs.
+dfn uiLabelWrap(u: Ui, text: Str, w: Int) -> Unit:
+    var st = uiStyle(u)
+    var lines = make_array(0, "")
+    var cur = ""
+    var i = 0
+    var start = 0
+    while i <= len(text):
+        if i == len(text) or text[i] == 32:
+            var word = slice(text, start, i)
+            if len(word) > 0:
+                var cand = word
+                if len(cur) > 0:
+                    cand = cur + " " + word
+                if textWidth(u.font, cand) > w and len(cur) > 0:
+                    push(lines, cur)
+                    cur = word
+                else:
+                    cur = cand
+            start = i + 1
+        i = i + 1
+    if len(cur) > 0:
+        push(lines, cur)
+    var lh = u.font.rows + 2
+    var rect = uiAlloc(u, w, len(lines) * lh)
+    var li = 0
+    while li < len(lines):
+        dlText(u.dl, rect[0], rect[1] + li * lh, lines[li], st.fg)
+        li = li + 1
