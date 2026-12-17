@@ -771,6 +771,35 @@ dfn uiList(u: Ui, items: [Str], selected: Int, w: Int, h: Int) -> Int:
     dlUnclip(u.dl)
     return now
 
+// uiToggle is an on/off switch: a track and a sliding knob.
+dfn uiToggle(u: Ui, on: Bool) -> Bool:
+    var st = uiStyle(u)
+    var rect = uiAlloc(u, 44, 24)
+    var hot = uiHot(u, rect)
+    var val = on
+    if hot != 0 and u.inp.click != 0:
+        val = not val
+    var track = styleCopy(st)
+    track.corner = 12
+    track.pad = 0
+    track.borderW = 0
+    track.sh = noShadow()
+    track.sh2 = noShadow()
+    if val:
+        track.bg = solid(st.accent)
+    else:
+        track.bg = solid(fade(st.fg, 30))
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], track)
+    var knob = styleCopy(track)
+    knob.bg = solid(color("#FFFFFF"))
+    knob.corner = 9
+    knob.sh = Shadow(argb(60, 0, 0, 0), 1, 1, 3, 0)
+    var kx = rect[0] + 3
+    if val:
+        kx = rect[0] + rect[2] - 21
+    dlRect(u.dl, kx, rect[1] + 3, 18, 18, knob)
+    return val
+
 // uiBadge is a small pill label for status and counts.
 dfn uiBadge(u: Ui, text: Str) -> Unit:
     var st = uiStyle(u)
