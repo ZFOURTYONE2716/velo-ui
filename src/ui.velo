@@ -597,10 +597,8 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
     var focused = uiFocusable(u, rect)
     var out = value
     if focused != false:
-        if u.cursor > len(out):
+        if u.cursor < 0 or u.cursor > len(out):
             u.cursor = len(out)
-        if u.cursor < 0:
-            u.cursor = 0
         // arrows: shift extends the selection, plain arrows collapse it
         var lf = 0
         while lf < u.inp.left:
@@ -857,6 +855,7 @@ dfn uiPopupEnd(u: Ui) -> Unit:
 dfn uiFocusable(u: Ui, rect: [Int]) -> Bool:
     var id = u.nextId
     u.nextId = u.nextId + 1
+    var had = u.focusId
     if u.tabPending != 0 and id > u.focusId:
         u.focusId = id
         u.tabPending = 0
@@ -864,6 +863,10 @@ dfn uiFocusable(u: Ui, rect: [Int]) -> Bool:
         u.focusId = id
     if u.focusId != id:
         return false
+    if had != id:
+        // focus moved here: the caret starts at the end of this field, not
+        // wherever the previous widget left it
+        u.cursor = 0 - 1
     var st = uiStyle(u)
     var ring = styleCopy(st)
     ring.bg = solid(0)
