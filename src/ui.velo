@@ -48,6 +48,7 @@ struct Ui:
     inp: Input
     nextId: Int
     activeId: Int
+    openId: Int
     font: Font
     rect: [Int]
 
@@ -56,7 +57,7 @@ dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, fo, make_array(4, 0))
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0))
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
@@ -601,3 +602,71 @@ dfn uiButtonFlat(u: Ui, text: Str) -> Bool:
     s.corner = 8
     s.pad = 8
     return uiButtonWith(u, text, widgetStyleFrom(s))
+
+// uiList is a bordered, clipped list of selectable items; it returns the
+// selected index.
+dfn uiList(u: Ui, items: [Str], selected: Int, w: Int, h: Int) -> Int:
+    var st = uiStyle(u)
+    var rect = uiAlloc(u, w, h)
+    var bg = styleCopy(st)
+    bg.corner = 8
+    bg.bg = solid(mixColor(st.bg.c0, st.fg, 8))
+    bg.border = solid(fade(st.fg, 25))
+    bg.borderW = 1
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], bg)
+    dlClip(u.dl, rect[0], rect[1], rect[2], rect[3])
+    push(u.conts, Cont(rect[0], rect[1], rect[2], rect[3], 0, 0, st.gap, 6, 0, 0, 0, 0))
+    var now = selected
+    var i = 0
+    while i < len(items):
+        if uiSelectable(u, items[i], i == selected):
+            now = i
+        i = i + 1
+    pop(u.conts)
+    dlUnclip(u.dl)
+    return now
+
+// uiDropdown is a combo box: the header shows the selected item and the list
+// expands in place below it while open. Open state lives in the context, so
+// the caller only passes and receives the selection.
+dfn uiDropdown(u: Ui, items: [Str], selected: Int, w: Int) -> Int:
+    var st = uiStyle(u)
+    var id = u.nextId
+    u.nextId = u.nextId + 1
+    var rect = uiAlloc(u, w, u.font.rows + 12)
+    var hot = uiHot(u, rect)
+    if hot != 0 and u.inp.click != 0:
+        if u.openId == id:
+            u.openId = 0 - 1
+        else:
+            u.openId = id
+    var head = styleCopy(st)
+    head.corner = 8
+    head.bg = solid(mixColor(st.bg.c0, st.fg, 8))
+    head.border = solid(fade(st.fg, 30))
+    head.borderW = 1
+    if hot != 0:
+        head.border = solid(st.accent)
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], head)
+    var label = ""
+    if selected >= 0 and selected < len(items):
+        label = items[selected]
+    dlText(u.dl, rect[0] + 8, rect[1] + 6, label, st.fg)
+    // chevron: down when closed, up when open
+    var cy = rect[1] + (u.font.rows + 12) / 2
+    var cx = rect[0] + rect[2] - 14
+    if u.openId == id:
+        canvasLine(Canvas(u.dl, 0, 0, u.w, u.h), cx, cy + 2, cx + 4, cy - 2, st.fg)
+        canvasLine(Canvas(u.dl, 0, 0, u.w, u.h), cx + 4, cy - 2, cx + 8, cy + 2, st.fg)
+    else:
+        canvasLine(Canvas(u.dl, 0, 0, u.w, u.h), cx, cy - 2, cx + 4, cy + 2, st.fg)
+        canvasLine(Canvas(u.dl, 0, 0, u.w, u.h), cx + 4, cy + 2, cx + 8, cy - 2, st.fg)
+    var now = selected
+    if u.openId == id:
+        var i = 0
+        while i < len(items):
+            if uiSelectable(u, items[i], i == selected):
+                now = i
+                u.openId = 0 - 1
+            i = i + 1
+    return now
