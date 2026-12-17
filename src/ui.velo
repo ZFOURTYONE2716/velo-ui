@@ -139,6 +139,16 @@ dfn uiAlloc(u: Ui, w: Int, h: Int) -> [Int]:
         r[2] = w
         r[3] = h
         return r
+    if c.row == 2:
+        // grid: fixed cells, cols kept in ax and the cell counter in ay
+        var gcol = c.ay % c.ax
+        var grow = c.ay / c.ax
+        r[0] = c.x + c.pad + gcol * (w + c.gap)
+        r[1] = c.y + c.pad + grow * (h + c.gap)
+        r[2] = w
+        r[3] = h
+        c.ay = c.ay + 1
+        return r
     if c.row != 0:
         r[0] = c.x + c.pad + c.used
         var offY = 0
@@ -824,3 +834,14 @@ dfn approach(cur: Int, target: Int, step: Int) -> Int:
     if m < target:
         m = target
     return m
+// uiGridBegin opens a grid of cols columns and rows rows; each widget claims
+// one cell of cellW x cellH, left to right, top to bottom.
+dfn uiGridBegin(u: Ui, cols: Int, rows: Int, cellW: Int, cellH: Int) -> Unit:
+    var c = uiTop(u)
+    var gh = rows * (cellH + 8) - 8
+    var rect = uiAlloc(u, c.w - c.pad * 2, gh)
+    push(u.conts, Cont(rect[0], rect[1], rect[2], gh, 0, 2, 8, 0, 0, 0, cols, 0))
+
+dfn uiGridEnd(u: Ui) -> Unit:
+    if len(u.conts) > 1:
+        pop(u.conts)
