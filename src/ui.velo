@@ -521,7 +521,9 @@ dfn uiSlider(u: Ui, value: Int, lo: Int, hi: Int, w: Int) -> Int:
     dlRect(u.dl, rect[0], rect[1] + h / 2 - 2, rect[2], 4, track)
     var t = 0
     if hi > lo:
-        t = (v - lo) * w / (hi - lo)
+        // a zero-width range would divide by zero
+        if hi > lo:
+            t = (v - lo) * w / (hi - lo)
     var knob = styleCopy(st)
     knob.corner = h / 2 - 1
     knob.pad = 0
