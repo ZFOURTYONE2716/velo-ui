@@ -241,14 +241,16 @@ dfn uiRowBegin(u: Ui) -> Unit:
 dfn uiRowSized(u: Ui, h: Int) -> Unit:
     var c = uiTop(u)
     var rect = uiAlloc(u, c.w - c.pad * 2, h)
-    push(u.conts, Cont(rect[0], rect[1], rect[2], h, 0, 1, 8, 0, 0, 0, 0, 0))
+    // ax remembers the height the alloc already advanced, so uiRowEnd only
+    // adds what the children grew beyond it
+    push(u.conts, Cont(rect[0], rect[1], rect[2], h, 0, 1, 8, 0, 0, 0, h, 0))
 
 dfn uiRowEnd(u: Ui) -> Unit:
     if len(u.conts) > 1:
         var c = uiTop(u)
         pop(u.conts)
         var parent = uiTop(u)
-        parent.used = parent.used + c.h + parent.gap
+        parent.used = parent.used + (c.h - c.ax) + parent.gap
 
 // --- canvas: the only pixel-level surface, for image editors and games ---
 
