@@ -63,6 +63,7 @@ struct Ui:
     rect: [Int]
     popDl: DrawList
     inPop: Int
+    backDl: DrawList
     focusId: Int
     tabPending: Int
     ms: Int
@@ -78,13 +79,14 @@ dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0, 0, 0 - 1, "", "", 0)
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, dlNew(), 0 - 1, 0, 0, 0, 0, 0 - 1, "", "", 0)
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
 dfn uiFrame(u: Ui) -> Unit:
     u.dl.n = 0
     u.popDl.n = 0
+    u.backDl.n = 0
     u.nextId = 0
     u.animating = 0
     if u.inp.tab != 0:
@@ -1269,3 +1271,27 @@ dfn uiLabelWrap(u: Ui, text: Str, w: Int) -> Unit:
     while li < len(lines):
         dlText(u.dl, rect[0], rect[1] + li * lh, lines[li], st.fg)
         li = li + 1
+// uiPanelAutoBegin opens a container of width w whose height is not known
+// until its content is drawn: the background is queued on the back layer
+// (rendered before everything else) by uiPanelAutoEnd, which returns the
+// final height and advances the parent by it.
+dfn uiPanelAutoBegin(u: Ui, w: Int) -> Unit:
+    var c = uiTop(u)
+    var rect = uiAlloc(u, w, 0)
+    push(u.conts, Cont(rect[0], rect[1], rect[2], 0, 0, 0, c.gap, c.pad, 0, 0, 0, 0))
+
+dfn uiPanelAutoEnd(u: Ui) -> Int:
+    var c = uiTop(u)
+    var h = c.used
+    if h > 0:
+        h = h - c.gap
+    pop(u.conts)
+    var parent = uiTop(u)
+    parent.used = parent.used + h
+    // inside a row the height is the row's, not a vertical offset
+    if parent.row != 0:
+        if h + parent.pad * 2 > parent.h:
+            parent.h = h + parent.pad * 2
+    var st = uiStyle(u)
+    dlRect(u.backDl, c.x, c.y, c.w, h, st)
+    return h

@@ -615,6 +615,8 @@ dfn uiRenderInto(u: Ui, r: Raster) -> Unit:
     while i < len(r.fb):
         r.fb[i] = 0
         i = i + 1
+    if u.backDl.n > 0:
+        rasterRender(r, u.backDl)
     rasterRender(r, u.dl)
     if u.popDl.n > 0:
         rasterRender(r, u.popDl)
@@ -622,6 +624,8 @@ dfn uiRenderInto(u: Ui, r: Raster) -> Unit:
 // uiRenderOver draws over whatever the framebuffer already holds - used when
 // a cached background was copied in, so the static layer is painted once.
 dfn uiRenderOver(u: Ui, r: Raster) -> Unit:
+    if u.backDl.n > 0:
+        rasterRender(r, u.backDl)
     rasterRender(r, u.dl)
     if u.popDl.n > 0:
         rasterRender(r, u.popDl)
