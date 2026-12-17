@@ -166,6 +166,12 @@ dfn winPoll(win: Win) -> Int:
         if got != 0:
             TranslateMessage(win.msg)
             DispatchMessageA(win.msg)
+            // stop draining once the window is gone: a destroyed window can
+            // keep posting paint messages, which used to spin forever
+            unsafe:
+                if IsWindow(@pfrombits(win.hwnd)) == 0:
+                    win.quit = 1
+                    got = 0
     // a destroyed window ends the loop even when WM_QUIT was never seen
     unsafe:
         if IsWindow(@pfrombits(win.hwnd)) == 0:
