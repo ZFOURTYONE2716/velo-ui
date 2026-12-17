@@ -1,0 +1,206 @@
+#!/usr/bin/env velocode
+// Win32 window backend for pkg:ui (windows_x64).
+//
+// This is the platform plumbing, kept out of the UI core and out of the app:
+//
+//   var win = winOpen(900, 640, "My App")
+//   while winPoll(win) != 0:
+//       ... build the UI, uiRenderInto ...
+//       winPresent(win, fb)
+//
+// winPoll pumps the message queue and refreshes the size, mouse position and
+// click state; winPresent packs the framebuffer into a 32bpp DIB and blits it
+// with GDI. An app that wants the windows GUI subsystem (no console window)
+// starts its entry file with the #GUI-APPLICATION directive.
+
+extern "user32":
+    fn RegisterClassA(cls: Ptr) -> Int
+    fn CreateWindowExA(ex: Int, cls: Ptr, title: Ptr, style: Int, x: Int, y: Int, w: Int, h: Int, parent: Ptr, menu: Ptr, inst: Ptr, param: Ptr) -> Ptr
+    fn ShowWindow(hw: Ptr, cmd: Int) -> Int
+    fn UpdateWindow(hw: Ptr) -> Int
+    fn PeekMessageA(msg: Ptr, hw: Ptr, lo: Int, hi: Int, rem: Int) -> Int
+    fn TranslateMessage(msg: Ptr) -> Int
+    fn DispatchMessageA(msg: Ptr) -> Ptr
+    fn DefWindowProcA(hw: Ptr, m: Int, wp: Int, lp: Int) -> Ptr
+    fn PostQuitMessage(code: Int) -> Ptr
+    fn GetClientRect(hw: Ptr, rc: Ptr) -> Int
+    fn GetDC(hw: Ptr) -> Ptr
+    fn ReleaseDC(hw: Ptr, dc: Ptr) -> Int
+    fn GetKeyState(k: Int) -> Int
+    fn LoadCursorA(inst: Ptr, name: Ptr) -> Ptr
+    fn SetProcessDPIAware() -> Int
+
+extern "gdi32":
+    fn StretchDIBits(dc: Ptr, xd: Int, yd: Int, wd: Int, hd: Int, xs: Int, ys: Int, ws: Int, hs: Int, bits: Ptr, bi: Ptr, usage: Int, rop: Int) -> Int
+
+extern "kernel32":
+    fn GetModuleHandleA(name: Ptr) -> Ptr
+
+const WM_DESTROY = 2
+const WM_KEYDOWN = 256
+const WM_QUIT = 12
+const WM_LBUTTONDOWN = 513
+const WM_LBUTTONUP = 514
+const WM_MOUSEMOVE = 512
+const WM_CHAR = 258
+const VK_BACK = 8
+const VK_RETURN = 13
+const PM_REMOVE = 1
+const VK_ESCAPE = 27
+const VK_LBUTTON = 1
+const WS_OVERLAPPEDWINDOW = 13565952
+const SW_SHOW = 5
+const SRCCOPY = 13369376
+
+struct Win:
+    hwnd: Int
+    cw: Int
+    ch: Int
+    mx: Int
+    my: Int
+    down: Int
+    presses: Int
+    quit: Int
+    msg: Ptr
+    rc: Ptr
+    bi: Ptr
+    dib: Ptr
+    dibSize: Int
+    chars: [Int]
+    nChars: Int
+    back: Int
+    enter: Int
+
+fn wndProc(hw: Ptr, msg: Int, wp: Int, lp: Int) -> Ptr:
+    if msg == WM_DESTROY:
+        PostQuitMessage(0)
+    if msg == WM_KEYDOWN and wp == VK_ESCAPE:
+        PostQuitMessage(0)
+    return DefWindowProcA(hw, msg, wp, lp)
+
+fn zterm(s: Str) -> Str:
+    return s + str_from_bytes(make_array(1, 0))
+
+fn winOpen(w: Int, h: Int, title: Str) -> Win:
+    // Real pixels, not DPI-virtualized ones: otherwise the bitmap blit is
+    // stretched by the OS and circles and text look cut and blurry.
+    SetProcessDPIAware()
+    var clsName = zterm("veloui")
+    var cls = @alloc(80)
+    var hInstB = 0
+    unsafe:
+        hInstB = @pbits(GetModuleHandleA(@pfrombits(0)))
+        var arrow = LoadCursorA(@pfrombits(0), @pfrombits(32512))
+        @store_u64(cls, 3)
+        @store_u64(@pfrombits(@pbits(cls) + 8), @pbits(@addr(wndProc)))
+        @store_u64(@pfrombits(@pbits(cls) + 16), 0)
+        @store_u64(@pfrombits(@pbits(cls) + 24), hInstB)
+        @store_u64(@pfrombits(@pbits(cls) + 32), 0)
+        @store_u64(@pfrombits(@pbits(cls) + 40), @pbits(arrow))
+        @store_u64(@pfrombits(@pbits(cls) + 48), 0)
+        @store_u64(@pfrombits(@pbits(cls) + 56), 0)
+        @store_u64(@pfrombits(@pbits(cls) + 64), @pbits(@str_ptr(clsName)))
+    if RegisterClassA(cls) == 0:
+        eprintln("winOpen: RegisterClassA failed")
+    var t = zterm(title)
+    var hw = 0
+    unsafe:
+        hw = @pbits(CreateWindowExA(0, @str_ptr(clsName), @str_ptr(t), WS_OVERLAPPEDWINDOW, 80, 60, w, h, @pfrombits(0), @pfrombits(0), @pfrombits(hInstB), @pfrombits(0)))
+    unsafe:
+        ShowWindow(@pfrombits(hw), SW_SHOW)
+        UpdateWindow(@pfrombits(hw))
+    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0)
+
+// winPoll pumps messages and refreshes size and input state. Returns 0 when
+// the window has been closed (or Esc was pressed).
+// Input accumulates instead of being reset per poll: a click or a character
+// that arrives while a frame is being drawn would otherwise be cleared
+// before the app ever saw it. The app resets nChars/back/enter after it has
+// consumed them, and tracks presses with its own counter.
+fn winPoll(win: Win) -> Int:
+    var got = 1
+    while got != 0:
+        unsafe:
+            got = PeekMessageA(win.msg, @pfrombits(0), 0, 0, PM_REMOVE)
+            if got != 0:
+                var m = @load_u32(@pfrombits(@pbits(win.msg) + 8))
+                if m == WM_QUIT:
+                    win.quit = 1
+                // Mouse position and clicks come from the messages (client
+                // coordinates, signed words) rather than from polling.
+                if m == WM_MOUSEMOVE or m == WM_LBUTTONDOWN or m == WM_LBUTTONUP:
+                    var lp = @load_u64(@pfrombits(@pbits(win.msg) + 24))
+                    var px = lp & 65535
+                    if px >= 32768:
+                        px = px - 65536
+                    var py = (lp >> 16) & 65535
+                    if py >= 32768:
+                        py = py - 65536
+                    win.mx = px
+                    win.my = py
+                if m == WM_LBUTTONDOWN:
+                    win.presses = win.presses + 1
+                if m == WM_CHAR:
+                    var wc = @load_u64(@pfrombits(@pbits(win.msg) + 16))
+                    if wc >= 32 and wc < 127:
+                        if win.nChars < len(win.chars):
+                            win.chars[win.nChars] = wc
+                        else:
+                            push(win.chars, wc)
+                        win.nChars = win.nChars + 1
+                if m == WM_KEYDOWN:
+                    var vk = @load_u64(@pfrombits(@pbits(win.msg) + 16))
+                    if vk == VK_BACK:
+                        win.back = win.back + 1
+                    if vk == VK_RETURN:
+                        win.enter = win.enter + 1
+        if got != 0:
+            TranslateMessage(win.msg)
+            DispatchMessageA(win.msg)
+    if win.quit != 0:
+        return 0
+    unsafe:
+        GetClientRect(@pfrombits(win.hwnd), win.rc)
+        var cw = @load_u32(@pfrombits(@pbits(win.rc) + 8))
+        var ch = @load_u32(@pfrombits(@pbits(win.rc) + 12))
+        if cw >= 32:
+            win.cw = cw
+        if ch >= 32:
+            win.ch = ch
+    // GetKeyState returns a SHORT: only the low 16 bits are defined, so the
+    // high bit must be tested explicitly - a "< 0" check on the whole Int
+    // misses the press whenever the upper bits are not sign-extended.
+    win.down = 0
+    if (GetKeyState(VK_LBUTTON) & 32768) != 0:
+        win.down = 1
+    return 1
+
+// winPresent packs the framebuffer (8 bytes per pixel) into a 32bpp DIB (4
+// bytes per pixel, BGRA) and blits it into the window. Returns the number of
+// scan lines GDI reports as copied.
+fn winPresent(win: Win, fb: [Int]) -> Int:
+    var n = win.cw * win.ch
+    if win.cw * win.ch * 4 > win.dibSize:
+        win.dib = @alloc(win.cw * win.ch * 4)
+        win.dibSize = win.cw * win.ch * 4
+    unsafe:
+        var k = 0
+        while k < n:
+            var c = fb[k]
+            @store_u32(@pfrombits(@pbits(win.dib) + k * 4), (c & 255) | (((c >> 8) & 255) << 8) | (((c >> 16) & 255) << 16) | 4278190080)
+            k = k + 1
+        @store_u32(win.bi, 40)
+        @store_u32(@pfrombits(@pbits(win.bi) + 4), win.cw)
+        @store_u32(@pfrombits(@pbits(win.bi) + 8), 0 - win.ch)
+        @store_u16(@pfrombits(@pbits(win.bi) + 12), 1)
+        @store_u16(@pfrombits(@pbits(win.bi) + 14), 32)
+        @store_u32(@pfrombits(@pbits(win.bi) + 16), 0)
+        @store_u32(@pfrombits(@pbits(win.bi) + 20), 0)
+    var dc = 0
+    unsafe:
+        dc = @pbits(GetDC(@pfrombits(win.hwnd)))
+    var copied = 0
+    unsafe:
+        copied = StretchDIBits(@pfrombits(dc), 0, 0, win.cw, win.ch, 0, 0, win.cw, win.ch, win.dib, win.bi, 0, SRCCOPY)
+        ReleaseDC(@pfrombits(win.hwnd), @pfrombits(dc))
+    return copied

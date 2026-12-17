@@ -1,0 +1,1326 @@
+// Velocode UI (pkg:ui): immediate-mode UI with a software 2D rasterizer.
+//
+// Styling is free-form data, not presets: a Style is a plain struct whose
+// every field can be set directly, and the style stack gives CSS-like
+// inheritance for a scope. Nothing here draws pixels from user code; the
+// only pixel-level surface is the canvas widget (uiCanvas), meant for image
+// editing apps and games.
+//
+// Rendering is a draw list consumed by a software backend (this file) or,
+// later, a GPU backend: the UI core never touches the framebuffer.
+
+import "font.velo"
+
+// --- color: 0xAARRGGBB ---
+
+fn argb(a: Int, r: Int, g: Int, b: Int) -> Int:
+    return (a << 24) | (r << 16) | (g << 8) | b
+
+fn cAlpha(c: Int) -> Int:
+    return (c >> 24) & 255
+
+fn cRed(c: Int) -> Int:
+    return (c >> 16) & 255
+
+fn cGreen(c: Int) -> Int:
+    return (c >> 8) & 255
+
+fn cBlue(c: Int) -> Int:
+    return c & 255
+
+fn cLerp(a: Int, b: Int, t: Int) -> Int:
+    return a + (b - a) * t / 255
+
+// mixColor blends two colors; t is 0..255.
+fn mixColor(a: Int, b: Int, t: Int) -> Int:
+    return argb(cLerp(cAlpha(a), cAlpha(b), t), cLerp(cRed(a), cRed(b), t), cLerp(cGreen(a), cGreen(b), t), cLerp(cBlue(a), cBlue(b), t))
+
+fn clamp255(v: Int) -> Int:
+    if v < 0:
+        return 0
+    if v > 255:
+        return 255
+    return v
+
+fn brighten(c: Int, amt: Int) -> Int:
+    return argb(cAlpha(c), clamp255(cRed(c) + amt), clamp255(cGreen(c) + amt), clamp255(cBlue(c) + amt))
+
+fn withAlpha(c: Int, a: Int) -> Int:
+    return (c & 16777215) | (a << 24)
+
+fn hexDigit(c: Int) -> Int:
+    if c >= 48 and c <= 57:
+        return c - 48
+    if c >= 97 and c <= 102:
+        return c - 87
+    if c >= 65 and c <= 70:
+        return c - 55
+    return 0
+
+fn hexPair(s: Str, i: Int) -> Int:
+    return hexDigit(s[i]) * 16 + hexDigit(s[i + 1])
+
+// color parses a CSS-style hex color: #RGB, #RGBA, #RRGGBB or #RRGGBBAA
+// (alpha last, like CSS) and returns the internal 0xAARRGGBB.
+fn color(hex: Str) -> Int:
+    var s = hex
+    if len(s) > 0 and s[0] == 35:
+        s = slice(s, 1, len(s))
+    var n = len(s)
+    if n == 3:
+        return argb(255, hexDigit(s[0]) * 17, hexDigit(s[1]) * 17, hexDigit(s[2]) * 17)
+    if n == 4:
+        return argb(hexDigit(s[3]) * 17, hexDigit(s[0]) * 17, hexDigit(s[1]) * 17, hexDigit(s[2]) * 17)
+    if n == 6:
+        return argb(255, hexPair(s, 0), hexPair(s, 2), hexPair(s, 4))
+    if n == 8:
+        return argb(hexPair(s, 6), hexPair(s, 0), hexPair(s, 2), hexPair(s, 4))
+    return 0
+
+// fade scales a color's alpha: fade(c, 60) is 60% opacity, like CSS.
+fn fade(c: Int, pct: Int) -> Int:
+    var a = cAlpha(c) * pct / 100
+    if a < 0:
+        a = 0
+    if a > 255:
+        a = 255
+    return withAlpha(c, a)
+
+// --- paint: solid or gradient fill ---
+
+const PAINT_SOLID = 0
+const PAINT_VGRAD = 1
+const PAINT_HGRAD = 2
+
+struct Paint:
+    kind: Int
+    c0: Int
+    c1: Int
+
+fn solid(c: Int) -> Paint:
+    return Paint(PAINT_SOLID, c, c)
+
+fn vgrad(c0: Int, c1: Int) -> Paint:
+    return Paint(PAINT_VGRAD, c0, c1)
+
+fn hgrad(c0: Int, c1: Int) -> Paint:
+    return Paint(PAINT_HGRAD, c0, c1)
+
+fn noPaint() -> Paint:
+    return Paint(PAINT_SOLID, 0, 0)
+
+// fill is solid() from a hex string: fill("#38BDF8").
+fn fill(hex: Str) -> Paint:
+    return solid(color(hex))
+
+// --- shadow: inner or outer, soft edge of `blur` pixels ---
+
+struct Shadow:
+    color: Int
+    dx: Int
+    dy: Int
+    blur: Int
+    inner: Int
+
+fn noShadow() -> Shadow:
+    return Shadow(0, 0, 0, 0, 0)
+
+fn dropShadow(c: Int, dx: Int, dy: Int, blur: Int) -> Shadow:
+    return Shadow(c, dx, dy, blur, 0)
+
+fn innerShadow(c: Int, dx: Int, dy: Int, blur: Int) -> Shadow:
+    return Shadow(c, dx, dy, blur, 1)
+
+// --- style: every field is a plain value the user may set ---
+
+struct Style:
+    bg: Paint
+    fg: Int
+    corner: Int
+    border: Paint
+    borderW: Int
+    sh: Shadow
+    sh2: Shadow
+    blur: Int
+    pad: Int
+    gap: Int
+
+fn styleBase() -> Style:
+    return Style(solid(0), argb(255, 232, 238, 247), 0, noPaint(), 0, noShadow(), noShadow(), 0, 8, 6)
+
+// with* helpers return a NEW style; a Velo struct is a reference, so
+// mutating the argument would corrupt the caller's value.
+fn withBg(s: Style, p: Paint) -> Style:
+    return Style(p, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+fn withFg(s: Style, c: Int) -> Style:
+    return Style(s.bg, c, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+fn withCorner(s: Style, r: Int) -> Style:
+    return Style(s.bg, s.fg, r, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+fn withBorder(s: Style, p: Paint, w: Int) -> Style:
+    return Style(s.bg, s.fg, s.corner, p, w, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+fn withShadow(s: Style, sh: Shadow) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, sh, s.sh2, s.blur, s.pad, s.gap)
+
+fn withShadow2(s: Style, sh: Shadow) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, sh, s.blur, s.pad, s.gap)
+
+fn withBlur(s: Style, b: Int) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, b, s.pad, s.gap)
+
+fn withPad(s: Style, p: Int) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, p, s.gap)
+
+fn withGap(s: Style, gp: Int) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, gp)
+
+fn styleCopy(s: Style) -> Style:
+    return Style(s.bg, s.fg, s.corner, s.border, s.borderW, s.sh, s.sh2, s.blur, s.pad, s.gap)
+
+// --- text ---
+
+fn textWidth(fo: Font, s: Str) -> Int:
+    var w = 0
+    var i = 0
+    while i < len(s):
+        w = w + fontAdvance(fo, s[i])
+        i = i + 1
+    return w
+
+// blendOne composites one pixel (src over dst), both 0xAARRGGBB, with an
+// extra coverage factor 0..255 for anti-aliasing.
+fn blendOne(dst: Int, src: Int, cov: Int) -> Int:
+    var sa = cAlpha(src) * cov / 255
+    if sa == 0:
+        return dst
+    var da = cAlpha(dst)
+    if da == 0:
+        return argb(sa, cRed(src), cGreen(src), cBlue(src))
+    var keep = 255 - sa
+    var na = sa + da * keep / 255
+    var nr = (cRed(src) * sa + cRed(dst) * da * keep / 255) / na
+    var ng = (cGreen(src) * sa + cGreen(dst) * da * keep / 255) / na
+    var nb = (cBlue(src) * sa + cBlue(dst) * da * keep / 255) / na
+    return argb(na, nr, ng, nb)
+
+// --- draw list: what the UI core emits, what any backend consumes ---
+// Commands live in parallel arrays instead of a struct per command: a Velo
+// struct is an arena allocation, and a busy frame pushes thousands of them.
+
+const OP_RECT = 0
+const OP_TEXT = 1
+const OP_CLIP = 2
+const OP_UNCLIP = 3
+const OP_IMAGE = 4
+
+// Image is a raw pixel buffer (0xAARRGGBB) with its size.
+struct Image:
+    w: Int
+    h: Int
+    pix: [Int]
+
+struct DrawList:
+    n: Int
+    kind: [Int]
+    x: [Int]
+    y: [Int]
+    w: [Int]
+    h: [Int]
+    rad: [Int]
+    pk: [Int]
+    p0: [Int]
+    p1: [Int]
+    bw: [Int]
+    bk: [Int]
+    b0: [Int]
+    b1: [Int]
+    shc: [Int]
+    shx: [Int]
+    shy: [Int]
+    shb: [Int]
+    shi: [Int]
+    s2c: [Int]
+    s2x: [Int]
+    s2y: [Int]
+    s2b: [Int]
+    s2i: [Int]
+    bl: [Int]
+    iref: [Int]
+    img: [Image]
+    txt: [Str]
+
+fn dlNew() -> DrawList:
+    return DrawList(0, make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, Image(0, 0, make_array(0, 0))), make_array(0, ""))
+
+fn dlSet(a: [Int], i: Int, v: Int) -> Unit:
+    if i < len(a):
+        a[i] = v
+    else:
+        push(a, v)
+
+fn dlSlot(dl: DrawList, i: Int) -> Unit:
+    dlSet(dl.kind, i, 0)
+    dlSet(dl.x, i, 0)
+    dlSet(dl.y, i, 0)
+    dlSet(dl.w, i, 0)
+    dlSet(dl.h, i, 0)
+    dlSet(dl.rad, i, 0)
+    dlSet(dl.pk, i, 0)
+    dlSet(dl.p0, i, 0)
+    dlSet(dl.p1, i, 0)
+    dlSet(dl.bw, i, 0)
+    dlSet(dl.bk, i, 0)
+    dlSet(dl.b0, i, 0)
+    dlSet(dl.b1, i, 0)
+    dlSet(dl.shc, i, 0)
+    dlSet(dl.shx, i, 0)
+    dlSet(dl.shy, i, 0)
+    dlSet(dl.shb, i, 0)
+    dlSet(dl.shi, i, 0)
+    dlSet(dl.s2c, i, 0)
+    dlSet(dl.s2x, i, 0)
+    dlSet(dl.s2y, i, 0)
+    dlSet(dl.s2b, i, 0)
+    dlSet(dl.s2i, i, 0)
+    dlSet(dl.bl, i, 0)
+    dlSet(dl.iref, i, 0 - 1)
+    if i < len(dl.txt):
+        dl.txt[i] = ""
+    else:
+        push(dl.txt, "")
+
+fn dlSetShadow(dl: DrawList, i: Int, sh: Shadow, which: Int) -> Unit:
+    if which == 0:
+        dlSet(dl.shc, i, sh.color)
+        dlSet(dl.shx, i, sh.dx)
+        dlSet(dl.shy, i, sh.dy)
+        dlSet(dl.shb, i, sh.blur)
+        dlSet(dl.shi, i, sh.inner)
+    else:
+        dlSet(dl.s2c, i, sh.color)
+        dlSet(dl.s2x, i, sh.dx)
+        dlSet(dl.s2y, i, sh.dy)
+        dlSet(dl.s2b, i, sh.blur)
+        dlSet(dl.s2i, i, sh.inner)
+
+fn dlRect(dl: DrawList, x: Int, y: Int, w: Int, h: Int, st: Style) -> Unit:
+    var i = dl.n
+    dlSlot(dl, i)
+    dl.kind[i] = OP_RECT
+    dl.x[i] = x
+    dl.y[i] = y
+    dl.w[i] = w
+    dl.h[i] = h
+    dl.rad[i] = st.corner
+    dl.pk[i] = st.bg.kind
+    dl.p0[i] = st.bg.c0
+    dl.p1[i] = st.bg.c1
+    dl.bw[i] = st.borderW
+    dl.bk[i] = st.border.kind
+    dl.b0[i] = st.border.c0
+    dl.b1[i] = st.border.c1
+    dlSetShadow(dl, i, st.sh, 0)
+    dlSetShadow(dl, i, st.sh2, 1)
+    dl.bl[i] = st.blur
+    dl.n = i + 1
+
+fn dlText(dl: DrawList, x: Int, y: Int, s: Str, col: Int) -> Unit:
+    var i = dl.n
+    dlSlot(dl, i)
+    dl.kind[i] = OP_TEXT
+    dl.x[i] = x
+    dl.y[i] = y
+    dl.p0[i] = col
+    dl.txt[i] = s
+    dl.n = i + 1
+
+fn dlImage(dl: DrawList, x: Int, y: Int, w: Int, h: Int, im: Image) -> Unit:
+    var i = dl.n
+    dlSlot(dl, i)
+    dl.kind[i] = OP_IMAGE
+    dl.x[i] = x
+    dl.y[i] = y
+    dl.w[i] = w
+    dl.h[i] = h
+    var ref = len(dl.img)
+    push(dl.img, im)
+    dl.iref[i] = ref
+    dl.n = i + 1
+
+fn dlClip(dl: DrawList, x: Int, y: Int, w: Int, h: Int) -> Unit:
+    var i = dl.n
+    dlSlot(dl, i)
+    dl.kind[i] = OP_CLIP
+    dl.x[i] = x
+    dl.y[i] = y
+    dl.w[i] = w
+    dl.h[i] = h
+    dl.n = i + 1
+
+fn dlUnclip(dl: DrawList) -> Unit:
+    var i = dl.n
+    dlSlot(dl, i)
+    dl.kind[i] = OP_UNCLIP
+    dl.n = i + 1
+
+// --- software rasterizer ---
+
+struct Raster:
+    fb: [Int]
+    w: Int
+    h: Int
+    font: Font
+    clipX: [Int]
+    clipY: [Int]
+    clipW: [Int]
+    clipH: [Int]
+    scratch: [Int]
+    glyphRows: [Int]
+
+fn rasterNew(w: Int, h: Int, fo: Font) -> Raster:
+    return Raster(make_array(w * h, 0), w, h, fo, make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(w * h, 0), make_array(fo.rows, 0))
+
+fn rasterBlit(r: Raster, x: Int, y: Int, c: Int, cov: Int) -> Unit:
+    if x < 0 or y < 0 or x >= r.w or y >= r.h:
+        return
+    if len(r.clipX) > 0:
+        var top = len(r.clipX) - 1
+        if x < r.clipX[top] or y < r.clipY[top] or x >= r.clipX[top] + r.clipW[top] or y >= r.clipY[top] + r.clipH[top]:
+            return
+    var i = y * r.w + x
+    r.fb[i] = blendOne(r.fb[i], c, cov)
+
+fn absI(v: Int) -> Int:
+    if v < 0:
+        return 0 - v
+    return v
+
+// rectSd is the signed distance (pixels, positive outside) to a rounded
+// rect's border - the one shape primitive every fill, border, and shadow is
+// built from.
+fn rectSd(px: Int, py: Int, x: Int, y: Int, w: Int, h: Int, rad: Int) -> Float:
+    var rr = rad
+    if rr > w / 2:
+        rr = w / 2
+    if rr > h / 2:
+        rr = h / 2
+    var dx = absI(px * 2 - (x * 2 + w)) - (w - rr * 2)
+    var dy = absI(py * 2 - (y * 2 + h)) - (h - rr * 2)
+    if dx <= 0 and dy <= 0:
+        // deep inside: exact without a square root
+        var m = dx
+        if dy > m:
+            m = dy
+        return (float(m) - float(rr * 2)) / 2.0
+    var qx = dx
+    if qx < 0:
+        qx = 0
+    var qy = dy
+    if qy < 0:
+        qy = 0
+    var outside = @sqrt(float(qx * qx + qy * qy))
+    var inside = 0
+    if dx > dy:
+        inside = dx
+    else:
+        inside = dy
+    if inside > 0:
+        inside = 0
+    return (outside + float(inside) - float(rr * 2)) / 2.0
+
+fn paintAt(kind: Int, c0: Int, c1: Int, px: Int, py: Int, x: Int, y: Int, w: Int, h: Int) -> Int:
+    if kind == PAINT_SOLID:
+        return c0
+    var t = 0
+    if kind == PAINT_VGRAD:
+        if h > 1:
+            t = (py - y) * 255 / h
+    else:
+        if w > 1:
+            t = (px - x) * 255 / w
+    if t < 0:
+        t = 0
+    if t > 255:
+        t = 255
+    return mixColor(c0, c1, t)
+
+fn rasterFill(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, kind: Int, c0: Int, c1: Int) -> Unit:
+    if w <= 0 or h <= 0:
+        return
+    var py = y
+    while py < y + h:
+        var px = x
+        while px < x + w:
+            var d = rectSd(px, py, x, y, w, h, rad)
+            var cov = 0.0 - d + 0.5
+            if cov > 0.0:
+                var c = 255
+                if cov < 1.0:
+                    c = int(cov * 255.0)
+                rasterBlit(r, px, py, paintAt(kind, c0, c1, px, py, x, y, w, h), c)
+            px = px + 1
+        py = py + 1
+
+fn rasterBorder(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, kind: Int, c0: Int, c1: Int, bw: Int) -> Unit:
+    if w <= 0 or h <= 0 or bw <= 0:
+        return
+    var py = y
+    while py < y + h:
+        var px = x
+        while px < x + w:
+            var d = rectSd(px, py, x, y, w, h, rad)
+            var ad = d
+            if ad < 0.0:
+                ad = 0.0 - ad
+            var cov = 0.0 - ad + float(bw) + 0.5
+            if cov > 0.0:
+                var c = 255
+                if cov < 1.0:
+                    c = int(cov * 255.0)
+                rasterBlit(r, px, py, paintAt(kind, c0, c1, px, py, x, y, w, h), c)
+            px = px + 1
+        py = py + 1
+
+fn rasterShadow(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, shColor: Int, shDx: Int, shDy: Int, shBlur: Int, shInner: Int) -> Unit:
+    if cAlpha(shColor) == 0 or shBlur <= 0:
+        return
+    var m = shBlur + 2
+    var x0 = x + shDx - m
+    var y0 = y + shDy - m
+    var x1 = x + shDx + w + m
+    var y1 = y + shDy + h + m
+    var py = y0
+    while py < y1:
+        var px = x0
+        while px < x1:
+            var d = rectSd(px, py, x + shDx, y + shDy, w, h, rad)
+            var cov = 0
+            if shInner != 0:
+                if d < 0.0:
+                    var k = 1.0 + d / float(shBlur)
+                    if k > 0.0:
+                        cov = int(k * k * float(cAlpha(shColor)))
+            else:
+                if d > 0.0:
+                    var k2 = 1.0 - d / float(shBlur)
+                    if k2 > 0.0:
+                        cov = int(k2 * k2 * float(cAlpha(shColor)))
+                else:
+                    cov = cAlpha(shColor)
+            if cov > 0:
+                rasterBlit(r, px, py, withAlpha(shColor, 255), cov)
+            px = px + 1
+        py = py + 1
+
+// boxBlurH / boxBlurV use a sliding window: each output pixel costs a
+// constant number of adds, not one per sample in the radius.
+fn boxBlurH(r: Raster, cw: Int, ch: Int, rad: Int, ox: Int, oy: Int) -> Unit:
+    if rad <= 0:
+        return
+    var py = 0
+    while py < ch:
+        var a = 0
+        var rr = 0
+        var gg = 0
+        var bb = 0
+        var cnt = 0
+        var k = 0 - rad
+        while k <= rad:
+            if k >= 0 and k < cw:
+                var c = r.scratch[py * cw + k]
+                a = a + cAlpha(c)
+                rr = rr + cRed(c)
+                gg = gg + cGreen(c)
+                bb = bb + cBlue(c)
+                cnt = cnt + 1
+            k = k + 1
+        var px = 0
+        while px < cw:
+            if cnt > 0:
+                r.fb[(oy + py) * r.w + ox + px] = argb(a / cnt, rr / cnt, gg / cnt, bb / cnt)
+            var rem = px - rad
+            if rem >= 0 and rem < cw:
+                var c2 = r.scratch[py * cw + rem]
+                a = a - cAlpha(c2)
+                rr = rr - cRed(c2)
+                gg = gg - cGreen(c2)
+                bb = bb - cBlue(c2)
+                cnt = cnt - 1
+            var add = px + rad + 1
+            if add >= 0 and add < cw:
+                var c3 = r.scratch[py * cw + add]
+                a = a + cAlpha(c3)
+                rr = rr + cRed(c3)
+                gg = gg + cGreen(c3)
+                bb = bb + cBlue(c3)
+                cnt = cnt + 1
+            px = px + 1
+        py = py + 1
+
+fn boxBlurV(r: Raster, cw: Int, ch: Int, rad: Int, ox: Int, oy: Int) -> Unit:
+    if rad <= 0:
+        return
+    var px = 0
+    while px < cw:
+        var a = 0
+        var rr = 0
+        var gg = 0
+        var bb = 0
+        var cnt = 0
+        var k = 0 - rad
+        while k <= rad:
+            if k >= 0 and k < ch:
+                var c = r.fb[(oy + k) * r.w + ox + px]
+                a = a + cAlpha(c)
+                rr = rr + cRed(c)
+                gg = gg + cGreen(c)
+                bb = bb + cBlue(c)
+                cnt = cnt + 1
+            k = k + 1
+        var py = 0
+        while py < ch:
+            if cnt > 0:
+                r.scratch[py * cw + px] = argb(a / cnt, rr / cnt, gg / cnt, bb / cnt)
+            var rem = py - rad
+            if rem >= 0 and rem < ch:
+                var c2 = r.fb[(oy + rem) * r.w + ox + px]
+                a = a - cAlpha(c2)
+                rr = rr - cRed(c2)
+                gg = gg - cGreen(c2)
+                bb = bb - cBlue(c2)
+                cnt = cnt - 1
+            var add = py + rad + 1
+            if add >= 0 and add < ch:
+                var c3 = r.fb[(oy + add) * r.w + ox + px]
+                a = a + cAlpha(c3)
+                rr = rr + cRed(c3)
+                gg = gg + cGreen(c3)
+                bb = bb + cBlue(c3)
+                cnt = cnt + 1
+            py = py + 1
+        px = px + 1
+
+// rasterGlass blurs the already drawn backdrop under the rounded rect and
+// composites it back, which is what makes translucent layers read as glass.
+fn rasterGlass(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, amt: Int) -> Unit:
+    if amt <= 0 or w <= 0 or h <= 0:
+        return
+    var x0 = x
+    var y0 = y
+    var x1 = x + w
+    var y1 = y + h
+    if x0 < 0:
+        x0 = 0
+    if y0 < 0:
+        y0 = 0
+    if x1 > r.w:
+        x1 = r.w
+    if y1 > r.h:
+        y1 = r.h
+    var cw = x1 - x0
+    var ch = y1 - y0
+    if cw <= 0 or ch <= 0:
+        return
+    var py = y0
+    while py < y1:
+        var px = x0
+        while px < x1:
+            r.scratch[(py - y0) * cw + (px - x0)] = r.fb[py * r.w + px]
+            px = px + 1
+        py = py + 1
+    boxBlurH(r, cw, ch, amt / 2, x0, y0)
+    boxBlurV(r, cw, ch, amt / 2, x0, y0)
+    boxBlurH(r, cw, ch, amt / 2, x0, y0)
+    boxBlurV(r, cw, ch, amt / 2, x0, y0)
+    py = y0
+    while py < y1:
+        var px2 = x0
+        while px2 < x1:
+            var d = rectSd(px2, py, x, y, w, h, rad)
+            var cov = 0.0 - d + 0.5
+            if cov > 0.0:
+                var c = 255
+                if cov < 1.0:
+                    c = int(cov * 255.0)
+                rasterBlit(r, px2, py, r.scratch[(py - y0) * cw + (px2 - x0)], c)
+            px2 = px2 + 1
+        py = py + 1
+
+fn rasterImage(r: Raster, im: Image, x: Int, y: Int, w: Int, h: Int) -> Unit:
+    if im.w <= 0 or im.h <= 0 or w <= 0 or h <= 0:
+        return
+    var py = y
+    while py < y + h:
+        var sy = (py - y) * im.h / h
+        var px = x
+        while px < x + w:
+            var sx = (px - x) * im.w / w
+            rasterBlit(r, px, py, im.pix[sy * im.w + sx], 255)
+            px = px + 1
+        py = py + 1
+
+fn rasterText(r: Raster, x: Int, y: Int, s: Str, col: Int) -> Unit:
+    var cx = x
+    var i = 0
+    while i < len(s):
+        var adv = fontAdvance(r.font, s[i])
+        fontGlyphInto(r.font, s[i], r.glyphRows)
+        var row = 0
+        while row < r.font.rows:
+            var bits = r.glyphRows[row]
+            // Every packed column is drawn, not just up to the advance: the
+            // overhang of glyphs like j or f lives past it.
+            var bit = 0
+            while bit < 16:
+                var cov = (bits >> (bit * 4)) & 15
+                var a = cov * 17
+                if a > 0:
+                    a = a + 12
+                    if a > 255:
+                        a = 255
+                    rasterBlit(r, cx + bit, y + row, col, a)
+                bit = bit + 1
+            row = row + 1
+        cx = cx + adv
+        i = i + 1
+
+fn rasterCmd(r: Raster, dl: DrawList, i: Int) -> Unit:
+    var kind = dl.kind[i]
+    if kind == OP_IMAGE:
+        var ref = dl.iref[i]
+        if ref >= 0 and ref < len(dl.img):
+            rasterImage(r, dl.img[ref], dl.x[i], dl.y[i], dl.w[i], dl.h[i])
+        return
+    if kind == OP_CLIP:
+        push(r.clipX, dl.x[i])
+        push(r.clipY, dl.y[i])
+        push(r.clipW, dl.w[i])
+        push(r.clipH, dl.h[i])
+        return
+    if kind == OP_UNCLIP:
+        if len(r.clipX) > 0:
+            pop(r.clipX)
+            pop(r.clipY)
+            pop(r.clipW)
+            pop(r.clipH)
+        return
+    if kind == OP_TEXT:
+        rasterText(r, dl.x[i], dl.y[i], dl.txt[i], dl.p0[i])
+        return
+    var x = dl.x[i]
+    var y = dl.y[i]
+    var w = dl.w[i]
+    var h = dl.h[i]
+    var rad = dl.rad[i]
+    if dl.bl[i] > 0:
+        rasterGlass(r, x, y, w, h, rad, dl.bl[i])
+    if dl.shi[i] == 0 and dl.shc[i] != 0:
+        rasterShadow(r, x, y, w, h, rad, dl.shc[i], dl.shx[i], dl.shy[i], dl.shb[i], dl.shi[i])
+    if dl.s2i[i] == 0 and dl.s2c[i] != 0:
+        rasterShadow(r, x, y, w, h, rad, dl.s2c[i], dl.s2x[i], dl.s2y[i], dl.s2b[i], dl.s2i[i])
+    if cAlpha(dl.p0[i]) > 0 or dl.pk[i] != PAINT_SOLID:
+        rasterFill(r, x, y, w, h, rad, dl.pk[i], dl.p0[i], dl.p1[i])
+    if dl.bw[i] > 0:
+        rasterBorder(r, x, y, w, h, rad, dl.bk[i], dl.b0[i], dl.b1[i], dl.bw[i])
+    if dl.shi[i] != 0:
+        rasterShadow(r, x, y, w, h, rad, dl.shc[i], dl.shx[i], dl.shy[i], dl.shb[i], dl.shi[i])
+    if dl.s2i[i] != 0:
+        rasterShadow(r, x, y, w, h, rad, dl.s2c[i], dl.s2x[i], dl.s2y[i], dl.s2b[i], dl.s2i[i])
+
+fn rasterRender(r: Raster, dl: DrawList) -> Unit:
+    while len(r.clipX) > 0:
+        pop(r.clipX)
+        pop(r.clipY)
+        pop(r.clipW)
+        pop(r.clipH)
+    var i = 0
+    while i < dl.n:
+        rasterCmd(r, dl, i)
+        i = i + 1
+
+fn uiRender(u: Ui) -> [Int]:
+    var r = rasterNew(u.w, u.h, u.font)
+    rasterRender(r, u.dl)
+    return r.fb
+
+// uiRenderInto draws the frame into an existing Raster: no per-frame
+// framebuffer allocation, which is what keeps a long-running UI flat.
+fn uiRenderInto(u: Ui, r: Raster) -> Unit:
+    var i = 0
+    while i < len(r.fb):
+        r.fb[i] = 0
+        i = i + 1
+    rasterRender(r, u.dl)
+
+// uiRenderOver draws over whatever the framebuffer already holds - used when
+// a cached background was copied in, so the static layer is painted once.
+fn uiRenderOver(u: Ui, r: Raster) -> Unit:
+    rasterRender(r, u.dl)
+
+fn fbCopyInto(r: Raster, src: [Int]) -> Unit:
+    var i = 0
+    var n = len(r.fb)
+    if len(src) < n:
+        n = len(src)
+    while i < n:
+        r.fb[i] = src[i]
+        i = i + 1
+
+// --- input ---
+
+struct Input:
+    mx: Int
+    my: Int
+    down: Int
+    click: Int
+    wheel: Int
+    chars: [Int]
+    nChars: Int
+    back: Int
+    enter: Int
+
+fn inputNew() -> Input:
+    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0)
+
+// --- layout: a stack of containers; widgets claim space from the top one ---
+
+struct Cont:
+    x: Int
+    y: Int
+    w: Int
+    h: Int
+    used: Int
+    row: Int
+    gap: Int
+    pad: Int
+    align: Int
+    abs: Int
+    ax: Int
+    ay: Int
+
+struct Ui:
+    w: Int
+    h: Int
+    dl: DrawList
+    styles: [Style]
+    conts: [Cont]
+    inp: Input
+    nextId: Int
+    activeId: Int
+    font: Font
+    rect: [Int]
+
+fn uiNew(w: Int, h: Int, fo: Font) -> Ui:
+    var styles = make_array(0, styleBase())
+    push(styles, styleBase())
+    var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, fo, make_array(4, 0))
+
+// uiFrame starts a frame on a persistent context: the draw list rewinds and
+// the layout/style stacks return to their root, so nothing is reallocated.
+fn uiFrame(u: Ui) -> Unit:
+    u.dl.n = 0
+    while len(u.conts) > 1:
+        pop(u.conts)
+    var root = u.conts[0]
+    root.x = 0
+    root.y = 0
+    root.w = u.w
+    root.h = u.h
+    root.used = 0
+    while len(u.styles) > 1:
+        pop(u.styles)
+    u.nextId = 0
+    if u.inp.down == 0:
+        u.activeId = 0 - 1
+
+fn uiStyle(u: Ui) -> Style:
+    return u.styles[len(u.styles) - 1]
+
+fn uiTop(u: Ui) -> Cont:
+    return u.conts[len(u.conts) - 1]
+
+// uiPushStyle starts a scope: the copy on top can be mutated freely (the
+// stack holds a copy, never the caller's struct) and uiPopStyle restores.
+fn uiPushStyle(u: Ui) -> Unit:
+    push(u.styles, styleCopy(uiStyle(u)))
+
+fn uiPopStyle(u: Ui) -> Unit:
+    if len(u.styles) > 1:
+        pop(u.styles)
+
+// styleHover / stylePress derive the common interactive states; a user who
+// wants full control builds a WidgetStyle instead.
+fn styleHover(s: Style) -> Style:
+    return withBg(s, Paint(s.bg.kind, brighten(s.bg.c0, 18), brighten(s.bg.c1, 18)))
+
+fn stylePress(s: Style) -> Style:
+    return withBg(s, Paint(s.bg.kind, brighten(s.bg.c0, 0 - 14), brighten(s.bg.c1, 0 - 14)))
+
+struct WidgetStyle:
+    norm: Style
+    hover: Style
+    press: Style
+
+fn widgetStyleFrom(s: Style) -> WidgetStyle:
+    return WidgetStyle(s, styleHover(s), stylePress(s))
+
+// uiAlloc claims (w, h) from the current container and returns [x, y, w, h].
+// In a column, w > 0 keeps that width (a widget sizes to its content) and the
+// container's align decides where it sits; w <= 0 stretches to the container.
+fn uiAlloc(u: Ui, w: Int, h: Int) -> [Int]:
+    var c = uiTop(u)
+    var r = u.rect
+    if c.abs != 0:
+        // one-shot absolute placement: no flow space is consumed
+        c.abs = 0
+        r[0] = c.x + c.ax
+        r[1] = c.y + c.ay
+        r[2] = w
+        r[3] = h
+        return r
+    if c.row != 0:
+        r[0] = c.x + c.pad + c.used
+        var offY = 0
+        if c.h > h:
+            if c.align == 1:
+                offY = (c.h - h) / 2
+            if c.align == 2:
+                offY = c.h - h
+        r[1] = c.y + c.pad + offY
+        r[2] = w
+        r[3] = h
+        c.used = c.used + w + c.gap
+        if h + offY > c.h:
+            c.h = h + offY
+    else:
+        var avail = c.w - c.pad * 2
+        var cw = w
+        if cw <= 0 or cw > avail:
+            cw = avail
+        var off = 0
+        if c.align == 1:
+            off = (avail - cw) / 2
+        if c.align == 2:
+            off = avail - cw
+        r[0] = c.x + c.pad + off
+        r[1] = c.y + c.pad + c.used
+        r[2] = cw
+        r[3] = h
+        c.used = c.used + h + c.gap
+    return r
+
+// uiAlign aligns the widgets of the current container: horizontally in a
+// column (0 left, 1 centre, 2 right), vertically in a row (0 top, 1 middle,
+// 2 bottom).
+fn uiAlign(u: Ui, a: Int) -> Unit:
+    var c = uiTop(u)
+    c.align = a
+
+// uiAt places the NEXT widget at (x, y) inside the current container without
+// consuming flow space - overlays, badges, and anything pinned to a corner.
+fn uiAt(u: Ui, x: Int, y: Int) -> Unit:
+    var c = uiTop(u)
+    c.abs = 1
+    c.ax = x
+    c.ay = y
+
+fn uiSpace(u: Ui, h: Int) -> Unit:
+    var c = uiTop(u)
+    c.used = c.used + h
+
+// --- widgets ---
+
+fn uiLabel(u: Ui, text: Str) -> Unit:
+    var st = uiStyle(u)
+    var rect = uiAlloc(u, textWidth(u.font, text), u.font.rows)
+    dlText(u.dl, rect[0], rect[1], text, st.fg)
+
+fn uiLabelStyled(u: Ui, text: Str, st: Style) -> Unit:
+    var rect = uiAlloc(u, textWidth(u.font, text), u.font.rows)
+    dlText(u.dl, rect[0], rect[1], text, st.fg)
+
+fn uiBox(u: Ui, w: Int, h: Int) -> Unit:
+    var rect = uiAlloc(u, w, h)
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], uiStyle(u))
+
+fn uiHot(u: Ui, rect: [Int]) -> Int:
+    if u.inp.mx >= rect[0] and u.inp.my >= rect[1] and u.inp.mx < rect[0] + rect[2] and u.inp.my < rect[1] + rect[3]:
+        return 1
+    return 0
+
+// uiButton draws a button with the current style and returns whether it was
+// clicked this frame.
+fn uiButton(u: Ui, text: Str) -> Bool:
+    return uiButtonWith(u, text, widgetStyleFrom(uiStyle(u)))
+
+fn uiButtonWith(u: Ui, text: Str, ws: WidgetStyle) -> Bool:
+    var tw = textWidth(u.font, text)
+    var pad = ws.norm.pad
+    var rect = uiAlloc(u, tw + pad * 2, u.font.rows + pad * 2)
+    var hot = uiHot(u, rect)
+    var clicked = false
+    if hot != 0 and u.inp.click != 0:
+        clicked = true
+    var st = ws.norm
+    if hot != 0:
+        st = ws.hover
+    if clicked:
+        st = ws.press
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], st)
+    // the label is centred: the glyph cell carries ascender space, so a
+    // plain top-left placement reads as misaligned
+    dlText(u.dl, rect[0] + (rect[2] - tw) / 2, rect[1] + (rect[3] - u.font.rows) / 2, text, st.fg)
+    return clicked
+
+// uiPanelBegin opens a styled container of the given size; widgets declared
+// until uiPanelEnd lay out inside it.
+fn uiPanelBegin(u: Ui, w: Int, h: Int) -> Unit:
+    var st = uiStyle(u)
+    var rect = uiAlloc(u, w, h)
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], st)
+    dlClip(u.dl, rect[0], rect[1], rect[2], rect[3])
+    push(u.conts, Cont(rect[0], rect[1], rect[2], rect[3], 0, 0, st.gap, st.pad, 0, 0, 0, 0))
+
+// uiPanelEnd only closes the container: uiAlloc already advanced the parent
+// by the panel's height (the h given to uiPanelBegin).
+fn uiPanelEnd(u: Ui) -> Unit:
+    if len(u.conts) > 1:
+        dlUnclip(u.dl)
+        pop(u.conts)
+
+fn uiRowBegin(u: Ui) -> Unit:
+    var c = uiTop(u)
+    var rect = uiAlloc(u, c.w - c.pad * 2, 0)
+    push(u.conts, Cont(rect[0], rect[1], rect[2], 0, 0, 1, 8, 0, 0, 0, 0, 0))
+
+// uiRowSized is a row with a fixed height, so its children can be aligned
+// vertically with uiAlign.
+fn uiRowSized(u: Ui, h: Int) -> Unit:
+    var c = uiTop(u)
+    var rect = uiAlloc(u, c.w - c.pad * 2, h)
+    push(u.conts, Cont(rect[0], rect[1], rect[2], h, 0, 1, 8, 0, 0, 0, 0, 0))
+
+fn uiRowEnd(u: Ui) -> Unit:
+    if len(u.conts) > 1:
+        var c = uiTop(u)
+        pop(u.conts)
+        var parent = uiTop(u)
+        parent.used = parent.used + c.h + parent.gap
+
+// --- canvas: the only pixel-level surface, for image editors and games ---
+
+struct Canvas:
+    dl: DrawList
+    x: Int
+    y: Int
+    w: Int
+    h: Int
+
+fn uiCanvas(u: Ui, w: Int, h: Int) -> Canvas:
+    var rect = uiAlloc(u, w, h)
+    dlClip(u.dl, rect[0], rect[1], rect[2], rect[3])
+    return Canvas(u.dl, rect[0], rect[1], rect[2], rect[3])
+
+fn uiCanvasEnd(u: Ui) -> Unit:
+    dlUnclip(u.dl)
+
+// uiBackground is a canvas covering the whole window that claims no layout
+// space: draw it first for full-window backdrops, then lay widgets over it.
+fn uiBackground(u: Ui) -> Canvas:
+    dlClip(u.dl, 0, 0, u.w, u.h)
+    return Canvas(u.dl, 0, 0, u.w, u.h)
+
+// canvasSpan writes one plain filled rect straight into the draw list: no
+// Style or Paint value is built, so drawing a frame allocates nothing.
+fn canvasSpan(cv: Canvas, x: Int, y: Int, w: Int, h: Int, rad: Int, kind: Int, c0: Int, c1: Int) -> Unit:
+    var dl = cv.dl
+    var i = dl.n
+    dlSlot(dl, i)
+    dl.kind[i] = OP_RECT
+    dl.x[i] = cv.x + x
+    dl.y[i] = cv.y + y
+    dl.w[i] = w
+    dl.h[i] = h
+    dl.rad[i] = rad
+    dl.pk[i] = kind
+    dl.p0[i] = c0
+    dl.p1[i] = c1
+    dl.n = i + 1
+
+fn canvasRect(cv: Canvas, x: Int, y: Int, w: Int, h: Int, p: Paint) -> Unit:
+    canvasSpan(cv, x, y, w, h, 0, p.kind, p.c0, p.c1)
+
+fn canvasPixel(cv: Canvas, x: Int, y: Int, color: Int) -> Unit:
+    if x < 0 or y < 0 or x >= cv.w or y >= cv.h:
+        return
+    canvasSpan(cv, x, y, 1, 1, 0, PAINT_SOLID, color, color)
+
+fn canvasFill(cv: Canvas, color: Int) -> Unit:
+    canvasSpan(cv, 0, 0, cv.w, cv.h, 0, PAINT_SOLID, color, color)
+
+fn canvasLine(cv: Canvas, x0: Int, y0: Int, x1: Int, y1: Int, color: Int) -> Unit:
+    var dx = absI(x1 - x0)
+    var dy = absI(y1 - y0)
+    var sx = 1
+    if x0 > x1:
+        sx = 0 - 1
+    var sy = 1
+    if y0 > y1:
+        sy = 0 - 1
+    var err = dx - dy
+    var x = x0
+    var y = y0
+    while true:
+        canvasPixel(cv, x, y, color)
+        if x == x1 and y == y1:
+            return
+        var e2 = err * 2
+        if e2 > 0 - dy:
+            err = err - dy
+            x = x + sx
+        if e2 < dx:
+            err = err + dx
+            y = y + sy
+
+// A square rounded rect whose radius is half its side is a circle, so one
+// command draws it instead of one per scanline.
+fn canvasCircle(cv: Canvas, cx: Int, cy: Int, rad: Int, color: Int) -> Unit:
+    canvasSpan(cv, cx - rad, cy - rad, rad * 2 + 1, rad * 2 + 1, rad, PAINT_SOLID, color, color)
+
+// --- more widgets ---
+
+fn uiDivider(u: Ui) -> Unit:
+    var st = uiStyle(u)
+    var line = styleCopy(st)
+    line.bg = solid(fade(st.fg, 20))
+    line.corner = 0
+    line.pad = 0
+    var rect = uiAlloc(u, 0, 1)
+    dlRect(u.dl, rect[0], rect[1], rect[2], 1, line)
+
+fn uiCheckbox(u: Ui, label: Str, on: Bool) -> Bool:
+    var st = uiStyle(u)
+    var box = u.font.rows + 4
+    var tw = textWidth(u.font, label)
+    var rect = uiAlloc(u, box + 6 + tw, box)
+    var hot = uiHot(u, rect)
+    var now = on
+    if hot != 0 and u.inp.click != 0:
+        now = not on
+    var bs = styleCopy(st)
+    bs.corner = 5
+    bs.pad = 0
+    bs.bg = solid(0)
+    bs.border = solid(fade(st.fg, 45))
+    bs.borderW = 1
+    if now:
+        bs.bg = fill("#2563EB")
+        bs.border = fill("#2563EB")
+    dlRect(u.dl, rect[0], rect[1], box, box, bs)
+    if now:
+        var mk = styleCopy(bs)
+        mk.bg = solid(color("#FFFFFF"))
+        mk.corner = 2
+        dlRect(u.dl, rect[0] + 5, rect[1] + 5, box - 10, box - 10, mk)
+    dlText(u.dl, rect[0] + box + 6, rect[1], label, st.fg)
+    return now
+
+fn uiRadio(u: Ui, label: Str, value: Int, current: Int) -> Int:
+    var st = uiStyle(u)
+    var box = u.font.rows + 4
+    var tw = textWidth(u.font, label)
+    var rect = uiAlloc(u, box + 6 + tw, box)
+    var hot = uiHot(u, rect)
+    var now = current
+    if hot != 0 and u.inp.click != 0:
+        now = value
+    var bs = styleCopy(st)
+    bs.corner = box / 2
+    bs.pad = 0
+    bs.bg = solid(0)
+    bs.border = solid(fade(st.fg, 45))
+    bs.borderW = 1
+    if now == value:
+        bs.bg = fill("#2563EB")
+        bs.border = fill("#2563EB")
+    // inset by a pixel: drawn edge to edge the anti-aliasing of the circle is
+    // clipped by the box and it reads as a rounded square
+    dlRect(u.dl, rect[0] + 1, rect[1] + 1, box - 2, box - 2, bs)
+    dlText(u.dl, rect[0] + box + 6, rect[1], label, st.fg)
+    return now
+
+fn uiSlider(u: Ui, value: Int, lo: Int, hi: Int, w: Int) -> Int:
+    var st = uiStyle(u)
+    var h = 18
+    var rect = uiAlloc(u, w, h)
+    var id = u.nextId
+    u.nextId = u.nextId + 1
+    var hot = uiHot(u, rect)
+    if hot != 0 and u.inp.click != 0:
+        u.activeId = id
+    var v = value
+    // while dragging the pointer may leave the widget: the active id keeps
+    // the drag alive and the position is clamped to the track
+    if u.activeId == id and u.inp.down != 0 and w > 0:
+        var rel = u.inp.mx - rect[0]
+        if rel < 0:
+            rel = 0
+        if rel > w:
+            rel = w
+        v = lo + rel * (hi - lo) / w
+        if v < lo:
+            v = lo
+        if v > hi:
+            v = hi
+    var track = styleCopy(st)
+    track.corner = 2
+    track.pad = 0
+    track.bg = solid(fade(st.fg, 20))
+    dlRect(u.dl, rect[0], rect[1] + h / 2 - 2, rect[2], 4, track)
+    var t = 0
+    if hi > lo:
+        t = (v - lo) * w / (hi - lo)
+    var knob = styleCopy(st)
+    knob.corner = h / 2 - 1
+    knob.pad = 0
+    knob.bg = fill("#2563EB")
+    dlRect(u.dl, rect[0] + t - 6, rect[1], 12, h, knob)
+    return v
+
+fn uiProgress(u: Ui, pct: Int, w: Int) -> Unit:
+    var st = uiStyle(u)
+    var h = 8
+    var rect = uiAlloc(u, w, h)
+    var track = styleCopy(st)
+    track.corner = h / 2
+    track.pad = 0
+    track.bg = solid(fade(st.fg, 18))
+    dlRect(u.dl, rect[0], rect[1], w, h, track)
+    var fw = w * pct / 100
+    if fw > 0:
+        var bar = styleCopy(track)
+        bar.bg = fill("#2563EB")
+        dlRect(u.dl, rect[0], rect[1], fw, h, bar)
+
+fn uiSelectable(u: Ui, label: Str, selected: Bool) -> Bool:
+    var st = uiStyle(u)
+    var tw = textWidth(u.font, label)
+    var rect = uiAlloc(u, tw + st.pad * 2, u.font.rows + 6)
+    var hot = uiHot(u, rect)
+    var its = styleCopy(st)
+    its.corner = 6
+    its.bg = solid(0)
+    if selected:
+        its.bg = fill("#1D4ED8")
+    else:
+        if hot != 0:
+            its.bg = solid(argb(30, 255, 255, 255))
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], its)
+    dlText(u.dl, rect[0] + its.pad, rect[1] + 3, label, its.fg)
+    return hot != 0 and u.inp.click != 0
+
+fn uiImage(u: Ui, im: Image, w: Int, h: Int) -> Unit:
+    var rect = uiAlloc(u, w, h)
+    dlImage(u.dl, rect[0], rect[1], rect[2], rect[3], im)
+
+fn uiTooltip(u: Ui, text: Str) -> Unit:
+    var tw = textWidth(u.font, text)
+    var x = u.inp.mx + 12
+    var y = u.inp.my + 12
+    if x + tw + 16 > u.w:
+        x = u.w - tw - 16
+    if y + u.font.rows + 8 > u.h:
+        y = u.h - u.font.rows - 8
+    if x < 0:
+        x = 0
+    if y < 0:
+        y = 0
+    var st = styleCopy(uiStyle(u))
+    st.bg = fill("#0F172A")
+    st.corner = 6
+    st.pad = 0
+    st.border = solid(fade(st.fg, 25))
+    st.borderW = 1
+    dlRect(u.dl, x, y, tw + 16, u.font.rows + 8, st)
+    dlText(u.dl, x + 8, y + 4, text, st.fg)
+
+// uiInput is a single-line text field: it returns the edited value, taking
+// characters, backspace and Enter from the input state.
+fn uiInput(u: Ui, value: Str, w: Int) -> Str:
+    var st = uiStyle(u)
+    var h = u.font.rows + 10
+    var rect = uiAlloc(u, w, h)
+    var hot = uiHot(u, rect)
+    var out = value
+    if hot != 0:
+        var i = 0
+        while i < u.inp.nChars:
+            out = out + str_from_bytes(make_array(1, u.inp.chars[i]))
+            i = i + 1
+        var b = 0
+        while b < u.inp.back:
+            if len(out) > 0:
+                out = slice(out, 0, len(out) - 1)
+            b = b + 1
+    var bs = styleCopy(st)
+    bs.corner = 6
+    bs.bg = fill("#0F172A")
+    bs.border = solid(fade(st.fg, 30))
+    bs.borderW = 1
+    if hot != 0:
+        bs.border = fill("#2563EB")
+    dlRect(u.dl, rect[0], rect[1], rect[2], h, bs)
+    dlText(u.dl, rect[0] + 6, rect[1] + 5, out, st.fg)
+    if hot != 0:
+        var caret = styleCopy(bs)
+        caret.bg = fill("#2563EB")
+        caret.corner = 0
+        dlRect(u.dl, rect[0] + 6 + textWidth(u.font, out) + 1, rect[1] + 4, 1, u.font.rows, caret)
+    return out
+
+// --- high level widgets: sensible defaults so a first screen needs no styling ---
+
+fn uiGap(u: Ui) -> Unit:
+    uiSpace(u, uiStyle(u).gap)
+
+fn uiHint(u: Ui, text: Str) -> Unit:
+    var st = uiStyle(u)
+    uiLabelStyled(u, text, withFg(st, fade(st.fg, 60)))
+
+fn uiCardBegin(u: Ui, w: Int, h: Int) -> Unit:
+    uiPushStyle(u)
+    var st = uiStyle(u)
+    st.bg = fill("#1E293B")
+    st.corner = 12
+    st.pad = 14
+    st.gap = 8
+    uiPanelBegin(u, w, h)
+
+fn uiCardEnd(u: Ui) -> Unit:
+    uiPanelEnd(u)
+    uiPopStyle(u)
+
+fn stylePrimary() -> Style:
+    var s = styleBase()
+    s.bg = fill("#2563EB")
+    s.fg = color("#FFFFFF")
+    s.corner = 8
+    s.pad = 8
+    return s
+
+fn uiButtonPrimary(u: Ui, text: Str) -> Bool:
+    return uiButtonWith(u, text, widgetStyleFrom(stylePrimary()))
+
+fn uiButtonFlat(u: Ui, text: Str) -> Bool:
+    var s = styleCopy(uiStyle(u))
+    s.bg = noPaint()
+    s.border = solid(fade(uiStyle(u).fg, 30))
+    s.borderW = 1
+    s.corner = 8
+    s.pad = 8
+    return uiButtonWith(u, text, widgetStyleFrom(s))

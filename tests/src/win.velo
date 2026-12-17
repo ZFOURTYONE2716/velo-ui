@@ -1,0 +1,324 @@
+#!/usr/bin/env velocode
+#GUI-APPLICATION
+// Windowed UI demo: the app code is just a loop and widgets - the Win32
+// plumbing lives in pkg:ui/win32, the drawing in pkg:ui.
+//
+//   uiwin                  interactive window, glass style
+//   uiwin neumorph         interactive window, chosen style
+//   uiwin shot neumorph    render one frame headlessly to build/ui/win_*.ppm
+//
+// Styles: flat, neumorph, glass, liquid.
+import "pkg:ui"
+import "pkg:ui/win32"
+import "std:fs"
+
+extern "user32":
+    fn PostMessageA(hw: Ptr, m: Int, wp: Int, lp: Int) -> Int
+
+const W = 884
+const H = 601
+
+fn styleIs(name: Str, want: Str) -> Bool:
+    return name == want
+
+// sceneStyles returns [base, card, button] for one style name. The base
+// palette is decided first: card and button are copies of it.
+fn sceneStyles(styleName: Str) -> [Style]:
+    var base = styleBase()
+    base.bg = solid(argb(255, 15, 23, 42))
+    base.fg = argb(255, 226, 232, 240)
+    if styleIs(styleName, "neumorph"):
+        base.bg = solid(argb(255, 224, 229, 236))
+        base.fg = argb(255, 71, 85, 105)
+    var card = styleCopy(base)
+    card.corner = 18
+    card.pad = 16
+    var btn = styleCopy(card)
+    btn.corner = 10
+    btn.pad = 8
+    if styleIs(styleName, "neumorph"):
+        card.sh = dropShadow(argb(90, 163, 177, 198), 8, 8, 18)
+        card.sh2 = dropShadow(argb(140, 255, 255, 255), 0 - 8, 0 - 8, 18)
+        btn.sh = dropShadow(argb(90, 163, 177, 198), 4, 4, 10)
+        btn.sh2 = dropShadow(argb(140, 255, 255, 255), 0 - 4, 0 - 4, 10)
+    else:
+        if styleIs(styleName, "flat"):
+            card.bg = solid(argb(255, 30, 41, 59))
+            card.border = solid(argb(255, 71, 85, 105))
+            card.borderW = 1
+            btn.bg = solid(argb(255, 51, 65, 85))
+            btn.border = solid(argb(255, 100, 116, 139))
+            btn.borderW = 1
+        else:
+            if styleIs(styleName, "liquid"):
+                card.bg = vgrad(argb(170, 56, 189, 248), argb(170, 99, 102, 241))
+                card.corner = 26
+                card.sh = dropShadow(argb(120, 56, 189, 248), 0, 8, 24)
+                btn.bg = vgrad(argb(200, 129, 140, 248), argb(200, 236, 72, 153))
+                btn.corner = 16
+            else:
+                card.bg = solid(argb(70, 255, 255, 255))
+                card.blur = 10
+                card.border = solid(argb(90, 255, 255, 255))
+                card.borderW = 1
+                btn.bg = solid(argb(60, 255, 255, 255))
+                btn.border = solid(argb(70, 255, 255, 255))
+                btn.borderW = 1
+    var out = make_array(0, base)
+    push(out, base)
+    push(out, card)
+    push(out, btn)
+    return out
+
+fn drawBackdrop(u: Ui, styleName: Str) -> Unit:
+    var cvb = uiBackground(u)
+    if styleIs(styleName, "neumorph"):
+        canvasRect(cvb, 0, 0, u.w, u.h, solid(argb(255, 224, 229, 236)))
+    else:
+        canvasRect(cvb, 0, 0, u.w, u.h, vgrad(argb(255, 15, 23, 42), argb(255, 30, 27, 75)))
+        canvasCircle(cvb, 120, 400, 220, argb(40, 56, 189, 248))
+    uiCanvasEnd(u)
+
+// drawWidgets lays out the card and returns the number of button clicks.
+fn drawWidgets(u: Ui, card: Style, btn: Style, baseHits: Int) -> Int:
+    var hits = 0
+    uiPushStyle(u)
+    var st = uiStyle(u)
+    st.bg = card.bg
+    st.corner = card.corner
+    st.pad = card.pad
+    st.blur = card.blur
+    st.border = card.border
+    st.borderW = card.borderW
+    st.sh = card.sh
+    st.sh2 = card.sh2
+    uiPanelBegin(u, 360, 200)
+    uiLabel(u, "Velocode UI - click a button or press Esc")
+    uiSpace(u, 8)
+    var ws = widgetStyleFrom(btn)
+    if uiButtonWith(u, "Save", ws):
+        hits = hits + 1
+    uiSpace(u, 10)
+    if uiButtonWith(u, "Cancel", ws):
+        hits = hits + 1
+    uiSpace(u, 8)
+    uiLabel(u, "button clicks: " + str(baseHits + hits) + "  mouse: " + str(u.inp.mx) + "," + str(u.inp.my))
+    uiPanelEnd(u)
+    uiPopStyle(u)
+    return hits
+
+fn swatch() -> Image:
+    var w = 16
+    var pix = make_array(0, 0)
+    var y = 0
+    while y < w:
+        var x = 0
+        while x < w:
+            push(pix, argb(255, x * 16, y * 16, 200))
+            x = x + 1
+        y = y + 1
+    return Image(w, w, pix)
+
+fn fontPath() -> Str:
+    return "C:\\Windows\\Fonts\\segoeui.ttf"
+
+struct Controls:
+    inputVal: Str
+    checkVal: Bool
+    radioVal: Int
+    sliderVal: Int
+    selVal: Int
+
+fn drawControls(u: Ui, c: Controls) -> Controls:
+    uiPushStyle(u)
+    var cs = uiStyle(u)
+    cs.bg = solid(color("#111827"))
+    cs.corner = 12
+    cs.pad = 14
+    cs.gap = 6
+    uiPanelBegin(u, 360, 300)
+    uiLabel(u, "controls")
+    var inputVal = uiInput(u, c.inputVal, 320)
+    var checkVal = uiCheckbox(u, "checkbox", c.checkVal)
+    var radioVal = uiRadio(u, "radio A", 0, c.radioVal)
+    radioVal = uiRadio(u, "radio B", 1, radioVal)
+    var sliderVal = uiSlider(u, c.sliderVal, 0, 100, 320)
+    uiProgress(u, sliderVal, 320)
+    var selVal = c.selVal
+    if uiSelectable(u, "item one", selVal == 0):
+        selVal = 0
+    if uiSelectable(u, "item two", selVal == 1):
+        selVal = 1
+    uiDivider(u)
+    uiImage(u, swatch(), 48, 48)
+    uiPanelEnd(u)
+    uiPopStyle(u)
+    if u.inp.my > 300:
+        uiTooltip(u, "tooltip: hover")
+    return Controls(inputVal, checkVal, radioVal, sliderVal, selVal)
+
+// sim drives the same widgets with scripted input, no window: each line is
+// mx, my, down, click. It prints the state after every frame, which is how a
+// click or drag bug is pinned down deterministically.
+fn sim() -> Int:
+    eprintln("sim start")
+    var u = uiNew(W, H, fontOpen(fontPath(), 12))
+    eprintln("ui ready")
+    var ctl = Controls("", false, 1, 40, 0)
+    var script: [Int] = [36, 116, 0, 0, 36, 116, 1, 1, 36, 116, 0, 0, 36, 142, 0, 0, 36, 142, 1, 1, 36, 142, 0, 0, 60, 233, 0, 0, 60, 233, 1, 1, 60, 233, 0, 0, 60, 261, 0, 0, 60, 261, 1, 1, 60, 261, 0, 0, 150, 167, 1, 1, 200, 167, 1, 0, 260, 167, 1, 0, 260, 167, 0, 0]
+    var log = ""
+    var f = 0
+    while f * 4 + 3 < len(script):
+        uiFrame(u)
+        u.inp.mx = script[f * 4]
+        u.inp.my = script[f * 4 + 1]
+        u.inp.down = script[f * 4 + 2]
+        u.inp.click = script[f * 4 + 3]
+
+        ctl = drawControls(u, ctl)
+        log = log + "frame " + str(f) + " at " + str(u.inp.mx) + "," + str(u.inp.my) + " down " + str(u.inp.down) + " click " + str(u.inp.click) + " -> radio " + str(ctl.radioVal) + " item " + str(ctl.selVal) + " slider " + str(ctl.sliderVal) + "`n"
+        f = f + 1
+    write_text("build/sim_dbg.txt", log)
+    return 0
+
+fn shot(styleName: Str) -> Int:
+    var u = uiNew(W, H, fontOpen(fontPath(), 12))
+    var styles = sceneStyles(styleName)
+    u.styles[0] = styles[0]
+    drawBackdrop(u, styleName)
+    var hits = drawWidgets(u, styles[1], styles[2], 3)
+    var ctl0 = drawControls(u, Controls("", false, 1, 40, 0))
+    var fb = uiRender(u)
+    var bytes = make_array(0, 0)
+    var hdr = "P6\n" + str(W) + " " + str(H) + "\n255\n"
+    var i = 0
+    while i < len(hdr):
+        push(bytes, hdr[i])
+        i = i + 1
+    var p = 0
+    while p < W * H:
+        var c = fb[p]
+        push(bytes, cRed(c))
+        push(bytes, cGreen(c))
+        push(bytes, cBlue(c))
+        p = p + 1
+    write_bytes("build/ui/win_" + styleName + ".ppm", bytes)
+    println("wrote build/ui/win_" + styleName + ".ppm")
+    return 0
+
+fn main() -> Int:
+    var styleName = "glass"
+    var a = args()
+    var shotMode = 0
+    var autoMode = 0
+    var debugMode = 0
+    if len(a) > 0 and a[0] == "auto":
+        autoMode = 1
+    if len(a) > 0 and a[0] == "debug":
+        debugMode = 1
+        styleName = "flat"
+    if len(a) > 0:
+        if a[0] == "sim":
+            return sim()
+        if a[0] == "shot":
+            shotMode = 1
+            if len(a) > 1:
+                styleName = a[1]
+        else:
+            styleName = a[0]
+    if shotMode != 0:
+        return shot(styleName)
+    var win = winOpen(900, 640, "Velocode UI")
+    var styles = sceneStyles(styleName)
+    var u = uiNew(win.cw, win.ch, fontOpen(fontPath(), 12))
+    u.styles[0] = styles[0]
+    var r = rasterNew(u.w, u.h, u.font)
+    var hits = 0
+    var ctl = Controls("", false, 1, 40, 0)
+    var prevMx = 0 - 1
+    var prevMy = 0 - 1
+    var prevPresses = 0
+    var dirty = 1
+    var frame = 0
+    var autoLog = ""
+    var stop = 0
+    while winPoll(win) != 0 and stop == 0:
+        if win.cw != u.w or win.ch != u.h:
+            u.w = win.cw
+            u.h = win.ch
+            r = rasterNew(u.w, u.h, u.font)
+            dirty = 1
+        // every input source marks the frame dirty: typed text used to wait
+        // for a mouse move before it was repainted
+        var click = 0
+        if win.presses > prevPresses:
+            click = 1
+            prevPresses = win.presses
+        if win.mx != prevMx or win.my != prevMy or click != 0 or win.nChars > 0 or win.back > 0 or win.enter > 0:
+            dirty = 1
+        prevMx = win.mx
+        prevMy = win.my
+        if dirty == 0:
+            @sleep_ms(16)
+            continue
+        dirty = 0
+        if autoMode != 0:
+            // synthetic pointer traffic through the real message queue
+            var lx = 100
+            var ly = 361
+            if frame == 2:
+                lx = 200
+            if frame == 4:
+                lx = 200
+            if frame == 5:
+                lx = 260
+            if frame == 6:
+                lx = 260
+            unsafe:
+                if frame == 2:
+                    PostMessageA(@pfrombits(win.hwnd), WM_MOUSEMOVE, 0, (ly << 16) | lx)
+                if frame == 3:
+                    PostMessageA(@pfrombits(win.hwnd), WM_LBUTTONDOWN, 0, (ly << 16) | 100)
+                if frame == 4:
+                    PostMessageA(@pfrombits(win.hwnd), WM_MOUSEMOVE, 0, (ly << 16) | lx)
+                if frame == 5:
+                    PostMessageA(@pfrombits(win.hwnd), WM_MOUSEMOVE, 0, (ly << 16) | lx)
+                if frame == 6:
+                    PostMessageA(@pfrombits(win.hwnd), WM_LBUTTONUP, 0, (ly << 16) | lx)
+        frame = frame + 1
+        uiFrame(u)
+        u.inp.mx = win.mx
+        u.inp.my = win.my
+        u.inp.down = win.down
+        u.inp.click = click
+        u.inp.chars = win.chars
+        u.inp.nChars = win.nChars
+        u.inp.back = win.back
+        u.inp.enter = win.enter
+        drawBackdrop(u, styleName)
+        hits = hits + drawWidgets(u, styles[1], styles[2], hits)
+        ctl = drawControls(u, ctl)
+        if debugMode != 0:
+            // on-screen input state: a screenshot of this line tells exactly
+            // what the widgets saw when something did not react
+            uiAt(u, 10, u.h - 28)
+            uiLabel(u, "mx " + str(win.mx) + " my " + str(win.my) + " down " + str(win.down) + " presses " + str(win.presses) + " active " + str(u.activeId) + " slider " + str(ctl.sliderVal) + " radio " + str(ctl.radioVal))
+            dirty = 1
+        uiRenderInto(u, r)
+        winPresent(win, r.fb)
+        if autoMode != 0:
+            autoLog = autoLog + str(frame) + " mx,my " + str(win.mx) + "," + str(win.my) + " down " + str(win.down) + " presses " + str(win.presses) + " slider " + str(ctl.sliderVal) + "`n"
+            if frame >= 8:
+                write_text("build/auto_out.txt", autoLog)
+                stop = 1
+        // the frame consumed them
+        win.nChars = 0
+        win.back = 0
+        win.enter = 0
+    return 0
+
+if @platform() == "windows":
+    exit(main())
+else:
+    eprintln("uiwin needs the win32 backend (windows_x64)")
+    exit(1)

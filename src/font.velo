@@ -1,0 +1,489 @@
+// Font loading and glyph rasterization for pkg:ui.
+//
+// A TrueType font is parsed straight from its file at runtime: no generated
+// tables, any installed TTF works, and glyphs are rasterized on demand at the
+// size the Font was opened with, then cached. That also means one font works
+// at every size instead of a bitmap baked for one.
+
+import "std:fs"
+
+struct Font:
+    data: [Int]
+    px: Int
+    upem: Int
+    asc: Int
+    desc: Int
+    hheaOff: Int
+    hmtxOff: Int
+    nhm: Int
+    cmapOff: Int
+    glyfOff: Int
+    locaOff: Int
+    longLoca: Int
+    nGlyphs: Int
+    rows: Int
+    advDone: [Int]
+    rowDone: [Int]
+    advCache: [Int]
+    rowsCache: [Int]
+
+fn be16(b: [Int], o: Int) -> Int:
+    return b[o] * 256 + b[o + 1]
+
+fn be16s(b: [Int], o: Int) -> Int:
+    var v = be16(b, o)
+    if v >= 32768:
+        v = v - 65536
+    return v
+
+fn be32(b: [Int], o: Int) -> Int:
+    return b[o] * 16777216 + b[o + 1] * 65536 + b[o + 2] * 256 + b[o + 3]
+
+fn fontFindTable(b: [Int], tag: Int) -> Int:
+    var n = be16(b, 4)
+    var i = 0
+    while i < n:
+        var rec = 12 + i * 16
+        if be32(b, rec) == tag:
+            return be32(b, rec + 8)
+        i = i + 1
+    return 0
+
+fn fontCmapLookup(b: [Int], cmapOff: Int, code: Int) -> Int:
+    var n = be16(b, cmapOff + 2)
+    var best = 0
+    var i = 0
+    while i < n:
+        var rec = cmapOff + 4 + i * 8
+        var plat = be16(b, rec)
+        var enc = be16(b, rec + 2)
+        var off = cmapOff + be32(b, rec + 4)
+        if plat == 3 and enc == 1:
+            best = off
+        if best == 0 and plat == 3 and enc == 0:
+            best = off
+        i = i + 1
+    if best == 0:
+        return 0
+    if be16(b, best) != 4:
+        return 0
+    var segX2 = be16(b, best + 6)
+    var seg = segX2 / 2
+    var endOff = best + 14
+    var startOff = endOff + segX2 + 2
+    var deltaOff = startOff + segX2
+    var rangeOff = deltaOff + segX2
+    var k = 0
+    while k < seg:
+        var endc = be16(b, endOff + k * 2)
+        if code <= endc:
+            var startc = be16(b, startOff + k * 2)
+            if code < startc:
+                return 0
+            var delta = be16(b, deltaOff + k * 2)
+            var ro = be16(b, rangeOff + k * 2)
+            if ro == 0:
+                return (code + delta) % 65536
+            var g = be16(b, rangeOff + k * 2 + ro + (code - startc) * 2)
+            if g == 0:
+                return 0
+            return (g + delta) % 65536
+        k = k + 1
+    return 0
+
+// Contour points of one glyph: x/y in font units and on = 1 for on-curve.
+struct Points:
+    x: [Int]
+    y: [Int]
+    on: [Int]
+    start: [Int]
+
+fn pointsNew() -> Points:
+    return Points(make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0))
+
+fn fontGlyphPoints(fo: Font, gid: Int, depth: Int) -> Points:
+    var p = pointsNew()
+    var b = fo.data
+    var g0 = 0
+    var g1 = 0
+    if fo.longLoca != 0:
+        g0 = be32(b, fo.locaOff + gid * 4)
+        g1 = be32(b, fo.locaOff + gid * 4 + 4)
+    else:
+        g0 = be16(b, fo.locaOff + gid * 2) * 2
+        g1 = be16(b, fo.locaOff + gid * 2 + 2) * 2
+    if g1 <= g0:
+        return p
+    var go = fo.glyfOff + g0
+    var ncont = be16s(b, go)
+    if ncont < 0:
+        if depth < 4:
+            var o2 = go + 10
+            var more = 1
+            while more != 0:
+                var flags = be16(b, o2)
+                var cg = be16(b, o2 + 2)
+                o2 = o2 + 4
+                var a1 = 0
+                var a2 = 0
+                if flags & 1 != 0:
+                    a1 = be16s(b, o2)
+                    a2 = be16s(b, o2 + 2)
+                    o2 = o2 + 4
+                else:
+                    a1 = be16s(b, o2)
+                    if a1 > 127:
+                        a1 = a1 - 256
+                    a2 = be16s(b, o2 + 1)
+                    if a2 > 127:
+                        a2 = a2 - 256
+                    o2 = o2 + 2
+                var sub = fontGlyphPoints(fo, cg, depth + 1)
+                var base = len(p.x)
+                var k = 0
+                while k < len(sub.x):
+                    push(p.x, sub.x[k] + a1)
+                    push(p.y, sub.y[k] + a2)
+                    push(p.on, sub.on[k])
+                    k = k + 1
+                var si = 0
+                while si < len(sub.start):
+                    push(p.start, base + sub.start[si])
+                    si = si + 1
+                if flags & 32 == 0:
+                    more = 0
+        return p
+    var ends = make_array(0, 0)
+    var i = 0
+    while i < ncont:
+        push(ends, be16(b, go + 10 + i * 2))
+        i = i + 1
+    var npts = 0
+    if ncont > 0:
+        npts = ends[ncont - 1] + 1
+    var insLen = be16(b, go + 10 + ncont * 2)
+    var o = go + 12 + ncont * 2 + insLen
+    var flags = make_array(0, 0)
+    var f = 0
+    while f < npts:
+        var fl = b[o]
+        o = o + 1
+        push(flags, fl)
+        if fl & 8 != 0:
+            var rep = b[o]
+            o = o + 1
+            var r = 0
+            while r < rep:
+                push(flags, fl)
+                r = r + 1
+            f = f + rep
+        f = f + 1
+    var xs = make_array(0, 0)
+    var v = 0
+    var j = 0
+    while j < npts:
+        var fl2 = flags[j]
+        if fl2 & 2 != 0:
+            var d = b[o]
+            o = o + 1
+            if fl2 & 16 == 0:
+                d = 0 - d
+            v = v + d
+        else:
+            if fl2 & 16 == 0:
+                v = v + be16s(b, o)
+                o = o + 2
+        push(xs, v)
+        j = j + 1
+    var ys = make_array(0, 0)
+    var w = 0
+    j = 0
+    while j < npts:
+        var fl3 = flags[j]
+        if fl3 & 4 != 0:
+            var d2 = b[o]
+            o = o + 1
+            if fl3 & 32 == 0:
+                d2 = 0 - d2
+            w = w + d2
+        else:
+            if fl3 & 32 == 0:
+                w = w + be16s(b, o)
+                o = o + 2
+        push(ys, w)
+        j = j + 1
+    j = 0
+    var ci = 0
+    while ci < ncont:
+        push(p.start, len(p.x))
+        while j <= ends[ci]:
+            push(p.x, xs[j])
+            push(p.y, ys[j])
+            push(p.on, flags[j] & 1)
+            j = j + 1
+        ci = ci + 1
+    return p
+
+// Edges are the flattened contours: quadratic segments sampled into lines.
+struct Edges:
+    ax: [Float]
+    ay: [Float]
+    bx: [Float]
+    by: [Float]
+
+fn edgesNew() -> Edges:
+    return Edges(make_array(0, 0.0), make_array(0, 0.0), make_array(0, 0.0), make_array(0, 0.0))
+
+fn edgeAdd(e: Edges, x0: Float, y0: Float, x1: Float, y1: Float) -> Unit:
+    if y0 == y1:
+        return
+    push(e.ax, x0)
+    push(e.ay, y0)
+    push(e.bx, x1)
+    push(e.by, y1)
+
+fn quadTo(e: Edges, x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float, steps: Int) -> Unit:
+    var px = x0
+    var py = y0
+    var i = 1
+    while i <= steps:
+        var t = float(i) / float(steps)
+        var mt = 1.0 - t
+        var qx = mt * mt * x0 + 2.0 * mt * t * cx + t * t * x1
+        var qy = mt * mt * y0 + 2.0 * mt * t * cy + t * t * y1
+        edgeAdd(e, px, py, qx, qy)
+        px = qx
+        py = qy
+        i = i + 1
+
+fn flatten(p: Points) -> Edges:
+    var e = edgesNew()
+    var ci = 0
+    while ci < len(p.start):
+        var s = p.start[ci]
+        var n = 0
+        if ci + 1 < len(p.start):
+            n = p.start[ci + 1] - s
+        else:
+            n = len(p.x) - s
+        if n > 1:
+            var firstOn = 0 - 1
+            var i = 0
+            while i < n:
+                if p.on[s + i] != 0:
+                    firstOn = i
+                i = i + 1
+            var sx = 0.0
+            var sy = 0.0
+            var startIdx = 0
+            if firstOn >= 0:
+                sx = float(p.x[s + firstOn])
+                sy = float(p.y[s + firstOn])
+                startIdx = firstOn
+            else:
+                sx = (float(p.x[s + n - 1]) + float(p.x[s])) / 2.0
+                sy = (float(p.y[s + n - 1]) + float(p.y[s])) / 2.0
+                startIdx = 0 - 1
+            var cx = sx
+            var cy = sy
+            var k = 1
+            while k <= n:
+                var idx = (startIdx + k) % n
+                var px = float(p.x[s + idx])
+                var py = float(p.y[s + idx])
+                if p.on[s + idx] != 0:
+                    edgeAdd(e, cx, cy, px, py)
+                    cx = px
+                    cy = py
+                else:
+                    var nidx = (idx + 1) % n
+                    var nx = float(p.x[s + nidx])
+                    var ny = float(p.y[s + nidx])
+                    if p.on[s + nidx] != 0:
+                        quadTo(e, cx, cy, px, py, nx, ny, 8)
+                        cx = nx
+                        cy = ny
+                        k = k + 1
+                    else:
+                        var mx = (px + nx) / 2.0
+                        var my = (py + ny) / 2.0
+                        quadTo(e, cx, cy, px, py, mx, my, 8)
+                        cx = mx
+                        cy = my
+                k = k + 1
+        ci = ci + 1
+    return e
+
+// addSpan accumulates a horizontal span into one scanline of the coverage
+// buffer, 255 units per sub-scanline split by pixel overlap.
+fn addSpan(acc: [Int], base: Int, w: Int, x0: Float, x1: Float) -> Unit:
+    var px = int(x0)
+    while float(px) < x1:
+        if px >= 0 and px < w:
+            var l = float(px)
+            if x0 > l:
+                l = x0
+            var rr = float(px + 1)
+            if x1 < rr:
+                rr = x1
+            var cov = int((rr - l) * 255.0)
+            if cov > 0:
+                acc[base + px] = acc[base + px] + cov
+        px = px + 1
+
+// fontRasterGlyph returns the coverage words of one glyph at the Font's size:
+// one 64-bit word per row, 4 bits per column, 16 columns.
+fn fontRasterGlyph(fo: Font, gid: Int) -> [Int]:
+    var scale = float(fo.px) / float(fo.upem)
+    var ascPx = float(fo.asc) * scale
+    var rows = fo.rows
+    var pts = fontGlyphPoints(fo, gid, 0)
+
+    var e = flatten(pts)
+
+    var acc = make_array(rows * 16, 0)
+    var sub = 4
+    var ry = 0
+    while ry < rows:
+        var sy = 0
+        while sy < sub:
+            var yPix = float(ry) + (float(sy) + 0.5) / float(sub)
+            var y = (ascPx - yPix) / scale
+            var xs = make_array(0, 0.0)
+            var ds = make_array(0, 0)
+            var i = 0
+            while i < len(e.ax):
+                var y0 = e.ay[i]
+                var y1 = e.by[i]
+                if (y0 <= y and y1 > y) or (y1 <= y and y0 > y):
+                    var x0 = e.ax[i]
+                    var x1 = e.bx[i]
+                    push(xs, x0 + (y - y0) * (x1 - x0) / (y1 - y0))
+                    if y1 > y0:
+                        push(ds, 1)
+                    else:
+                        push(ds, 0 - 1)
+                i = i + 1
+            var m = 1
+            while m < len(xs):
+                var vx = xs[m]
+                var vd = ds[m]
+                var j = m - 1
+                while j >= 0 and xs[j] > vx:
+                    xs[j + 1] = xs[j]
+                    ds[j + 1] = ds[j]
+                    j = j - 1
+                xs[j + 1] = vx
+                ds[j + 1] = vd
+                m = m + 1
+
+            var wind = 0
+            var c = 0
+            while c + 1 < len(xs):
+                wind = wind + ds[c]
+                if wind != 0:
+                    var p0 = xs[c] * scale
+                    var p1 = xs[c + 1] * scale
+                    if p1 < 0.0:
+                        p1 = 0.0
+                    if p0 > 16.0:
+                        p0 = 16.0
+                    if p1 > p0:
+                        addSpan(acc, ry * 16, 16, p0, p1)
+                c = c + 1
+            sy = sy + 1
+        ry = ry + 1
+    var out = make_array(rows, 0)
+    var py = 0
+    while py < rows:
+        var bm = 0
+        var px = 0
+        while px < 16:
+            var cov = acc[py * 16 + px] / sub
+            var q = (cov * 15 + 127) / 255
+            bm = bm | (q << (px * 4))
+            px = px + 1
+        out[py] = bm
+        py = py + 1
+    return out
+
+// fontOpen parses a TTF file (any installed font) at a pixel size.
+fn fontOpen(path: Str, px: Int) -> Font:
+    var b = read_bytes(path)
+    var headOff = fontFindTable(b, 1751474532)
+    var hheaOff = fontFindTable(b, 1751672161)
+    var hmtxOff = fontFindTable(b, 1752003704)
+    var cmapOff = fontFindTable(b, 1668112752)
+    var locaOff = fontFindTable(b, 1819239265)
+    var glyfOff = fontFindTable(b, 1735162214)
+    var maxpOff = fontFindTable(b, 1835104368)
+    var upem = 2048
+    var longLoca = 0
+    if headOff != 0:
+        upem = be16(b, headOff + 18)
+        longLoca = be16(b, headOff + 50)
+    var asc = 0
+    var desc = 0
+    var nhm = 0
+    if hheaOff != 0:
+        asc = be16s(b, hheaOff + 4)
+        desc = be16s(b, hheaOff + 6)
+        nhm = be16(b, hheaOff + 34)
+    var nGlyphs = 0
+    if maxpOff != 0:
+        nGlyphs = be16(b, maxpOff + 4)
+    if nGlyphs < 1:
+        nGlyphs = 1
+    var scale = float(px) / float(upem)
+    var rows = 2
+    var total = float(asc) - float(desc)
+    if total > 0.0:
+        rows = int(total * scale) + 1
+    if rows < 2:
+        rows = 2
+    return Font(b, px, upem, asc, desc, hheaOff, hmtxOff, nhm, cmapOff, glyfOff, locaOff, longLoca, nGlyphs, rows, make_array(nGlyphs, 0), make_array(nGlyphs, 0), make_array(nGlyphs, 0), make_array(nGlyphs * rows, 0))
+
+fn fontGid(fo: Font, code: Int) -> Int:
+    if fo.cmapOff == 0:
+        return 0
+    return fontCmapLookup(fo.data, fo.cmapOff, code)
+
+fn fontAdvance(fo: Font, code: Int) -> Int:
+    var gid = fontGid(fo, code)
+    if gid >= fo.nGlyphs:
+        gid = 0
+    if fo.advDone[gid] == 0:
+        var adv = 1
+        if gid < fo.nhm:
+            adv = be16(fo.data, fo.hmtxOff + gid * 4)
+        else:
+            if fo.nhm > 0:
+                adv = be16(fo.data, fo.hmtxOff + (fo.nhm - 1) * 4)
+        var px = int(float(adv) * float(fo.px) / float(fo.upem) + 0.5)
+        if px < 1:
+            px = 1
+        fo.advCache[gid] = px
+        fo.advDone[gid] = 1
+    return fo.advCache[gid]
+
+// fontGlyphInto writes the cached rows of one character into out,
+// rasterizing on demand - no allocation per drawn glyph.
+fn fontGlyphInto(fo: Font, code: Int, out: [Int]) -> Unit:
+    var gid = fontGid(fo, code)
+    if gid >= fo.nGlyphs:
+        gid = 0
+    if fo.rowDone[gid] == 0:
+        fontAdvance(fo, code)
+        var rs = fontRasterGlyph(fo, gid)
+        var i = 0
+        while i < len(rs):
+            fo.rowsCache[gid * fo.rows + i] = rs[i]
+            i = i + 1
+        fo.rowDone[gid] = 1
+    var k = 0
+    while k < fo.rows:
+        out[k] = fo.rowsCache[gid * fo.rows + k]
+        k = k + 1
+
+fn fontHeight(fo: Font) -> Int:
+    return fo.rows

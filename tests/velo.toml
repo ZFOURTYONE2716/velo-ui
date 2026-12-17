@@ -1,0 +1,5 @@
+[package]
+name = "uitest"
+
+[dependencies]
+ui = { path = ".." }

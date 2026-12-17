@@ -1,0 +1,4 @@
+[package]
+name = "ui"
+version = "0.1.0"
+description = "Immediate-mode UI with a software rasterizer for Velocode"
