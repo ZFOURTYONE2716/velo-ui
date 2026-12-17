@@ -301,9 +301,12 @@ dfn rasterBorder(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, kind: Int,
             px = px + 1
         py = py + 1
 
-dfn rasterShadow(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, shColor: Int, shDx: Int, shDy: Int, shBlur: Int, shInner: Int) -> Unit:
+dfn rasterShadow(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, shColor: Int, shDx: Int, shDy: Int, shBlur: Int, shInner: Int, opaque: Int) -> Unit:
     if cAlpha(shColor) == 0 or shBlur <= 0:
         return
+    // an inner shadow lives inside the shape: it must paint the interior
+    if shInner != 0:
+        opaque = 0
     var m = shBlur + 2
     var x0 = x + shDx - m
     var y0 = y + shDy - m
@@ -326,7 +329,10 @@ dfn rasterShadow(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, shColor: I
                     if k2 > 0.0:
                         cov = int(k2 * k2 * float(cAlpha(shColor)))
                 else:
-                    cov = cAlpha(shColor)
+                    // under an opaque fill the interior of an outer shadow is
+                    // invisible: skip it
+                    if opaque == 0:
+                        cov = cAlpha(shColor)
             if cov > 0:
                 rasterBlit(r, px, py, withAlpha(shColor, 255), cov)
             px = px + 1
@@ -552,18 +558,21 @@ dfn rasterCmd(r: Raster, dl: DrawList, i: Int) -> Unit:
     var rad = dl.rad[i]
     if dl.bl[i] > 0:
         rasterGlass(r, x, y, w, h, rad, dl.bl[i])
+    var opaque = 0
+    if dl.pk[i] == PAINT_SOLID and cAlpha(dl.p0[i]) == 255:
+        opaque = 1
     if dl.shi[i] == 0 and dl.shc[i] != 0:
-        rasterShadow(r, x, y, w, h, rad, dl.shc[i], dl.shx[i], dl.shy[i], dl.shb[i], dl.shi[i])
+        rasterShadow(r, x, y, w, h, rad, dl.shc[i], dl.shx[i], dl.shy[i], dl.shb[i], dl.shi[i], opaque)
     if dl.s2i[i] == 0 and dl.s2c[i] != 0:
-        rasterShadow(r, x, y, w, h, rad, dl.s2c[i], dl.s2x[i], dl.s2y[i], dl.s2b[i], dl.s2i[i])
+        rasterShadow(r, x, y, w, h, rad, dl.s2c[i], dl.s2x[i], dl.s2y[i], dl.s2b[i], dl.s2i[i], opaque)
     if cAlpha(dl.p0[i]) > 0 or dl.pk[i] != PAINT_SOLID:
         rasterFill(r, x, y, w, h, rad, dl.pk[i], dl.p0[i], dl.p1[i])
     if dl.bw[i] > 0:
         rasterBorder(r, x, y, w, h, rad, dl.bk[i], dl.b0[i], dl.b1[i], dl.bw[i])
     if dl.shi[i] != 0:
-        rasterShadow(r, x, y, w, h, rad, dl.shc[i], dl.shx[i], dl.shy[i], dl.shb[i], dl.shi[i])
+        rasterShadow(r, x, y, w, h, rad, dl.shc[i], dl.shx[i], dl.shy[i], dl.shb[i], dl.shi[i], 0)
     if dl.s2i[i] != 0:
-        rasterShadow(r, x, y, w, h, rad, dl.s2c[i], dl.s2x[i], dl.s2y[i], dl.s2b[i], dl.s2i[i])
+        rasterShadow(r, x, y, w, h, rad, dl.s2c[i], dl.s2x[i], dl.s2y[i], dl.s2b[i], dl.s2i[i], 0)
 
 dfn rasterRender(r: Raster, dl: DrawList) -> Unit:
     while len(r.clipX) > 0:
