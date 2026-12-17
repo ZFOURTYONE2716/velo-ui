@@ -24,9 +24,11 @@ struct Input:
     right: Int
     home: Int
     end: Int
+    shift: Int
+    ctrl: Int
 
 dfn inputNew() -> Input:
-    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0)
+    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 // --- layout: a stack of containers; widgets claim space from the top one ---
 
@@ -63,13 +65,14 @@ struct Ui:
     ms: Int
     dt: Int
     cursor: Int
+    sel: Int
 
 dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     var styles = make_array(0, styleBase())
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0, 0)
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0, 0, 0 - 1)
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
@@ -590,6 +593,50 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
             u.cursor = len(out)
         if u.cursor < 0:
             u.cursor = 0
+        // arrows: shift extends the selection, plain arrows collapse it
+        var lf = 0
+        while lf < u.inp.left:
+            if u.inp.shift != 0:
+                if u.sel < 0:
+                    u.sel = u.cursor
+            else:
+                u.sel = 0 - 1
+            if u.cursor > 0:
+                u.cursor = u.cursor - 1
+            lf = lf + 1
+        var rt = 0
+        while rt < u.inp.right:
+            if u.inp.shift != 0:
+                if u.sel < 0:
+                    u.sel = u.cursor
+            else:
+                u.sel = 0 - 1
+            if u.cursor < len(out):
+                u.cursor = u.cursor + 1
+            rt = rt + 1
+        if u.inp.home > 0:
+            if u.inp.shift != 0 and u.sel < 0:
+                u.sel = u.cursor
+            u.cursor = 0
+        if u.inp.end > 0:
+            if u.inp.shift != 0 and u.sel < 0:
+                u.sel = u.cursor
+            u.cursor = len(out)
+        // ctrl+a selects everything (a is not a printable char with ctrl)
+        if u.inp.ctrl != 0 and u.inp.nChars == 0 and u.inp.left == 0 and u.inp.right == 0:
+            if len(out) > 0:
+                u.sel = 0
+                u.cursor = len(out)
+        // the next edit replaces the selection
+        if u.sel >= 0 and (u.inp.nChars > 0 or u.inp.back > 0):
+            var a0 = u.sel
+            var b0 = u.cursor
+            if a0 > b0:
+                a0 = u.cursor
+                b0 = u.sel
+            out = slice(out, 0, a0) + slice(out, b0, len(out))
+            u.cursor = a0
+            u.sel = 0 - 1
         var i = 0
         while i < u.inp.nChars:
             var ch = str_from_bytes(make_array(1, u.inp.chars[i]))
@@ -602,20 +649,7 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
                 out = slice(out, 0, u.cursor - 1) + slice(out, u.cursor, len(out))
                 u.cursor = u.cursor - 1
             b = b + 1
-        var lf = 0
-        while lf < u.inp.left:
-            if u.cursor > 0:
-                u.cursor = u.cursor - 1
-            lf = lf + 1
-        var rt = 0
-        while rt < u.inp.right:
-            if u.cursor < len(out):
-                u.cursor = u.cursor + 1
-            rt = rt + 1
-        if u.inp.home > 0:
-            u.cursor = 0
-        if u.inp.end > 0:
-            u.cursor = len(out)
+
     else:
         u.cursor = len(out)
     var bs = styleCopy(st)
@@ -626,6 +660,21 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
     if hot != 0:
         bs.border = solid(st.accent)
     dlRect(u.dl, rect[0], rect[1], rect[2], h, bs)
+    if focused != false and u.sel >= 0 and u.sel != u.cursor:
+        var a1 = u.sel
+        var b1 = u.cursor
+        if a1 > b1:
+            a1 = u.cursor
+            b1 = u.sel
+        var hs = styleCopy(bs)
+        hs.bg = solid(fade(st.accent, 60))
+        hs.corner = 2
+        hs.pad = 0
+        hs.border = noPaint()
+        hs.borderW = 0
+        hs.sh = noShadow()
+        hs.sh2 = noShadow()
+        dlRect(u.dl, rect[0] + 6 + textWidth(u.font, slice(out, 0, a1)), rect[1] + 4, textWidth(u.font, slice(out, a1, b1)), u.font.rows, hs)
     dlText(u.dl, rect[0] + 6, rect[1] + 5, out, st.fg)
     if focused != false:
         var caret = styleCopy(bs)
