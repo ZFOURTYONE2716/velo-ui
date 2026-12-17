@@ -186,3 +186,31 @@ Widgets: `uiLabel`, `uiLabelWrap`, `uiHint`, `uiButton`, `uiButtonWith`,
 Drawing (raster layer): `dlRect`, `dlText`, `dlTextFont`, `dlClip`,
 `dlUnclip`, `rasterNew`, `rasterAddFont`, `rasterRender`, `uiRender`,
 `uiRenderInto`, `uiRenderOver`, `fbCopyInto`.
+
+## Performance notes
+
+The rasterizer is software, so the cost is per pixel. Measured on 20 rounded
+rects in a 400x300 raster (ms per frame, `bench` style):
+
+| scene | ms |
+| --- | --- |
+| plain fill | 5 |
+| + shadow | 10 |
+| + blur | 22 |
+
+What pays off in an app:
+
+- **Cache the static background.** Rasterize the backdrop once into a pixel
+  buffer and blit it each frame (`fbCopyInto` + `uiRenderOver`): the demo went
+  from ~98% to ~8% of one core.
+- **Redraw on change, not every loop.** The Win32 backend reports
+  `winDirty`/`winClearDirty` for input, paint and resize, and
+  `uiAnimate`/`uiAnimating` covers self-changing frames.
+- **Throttle animation to its own step.** A chart that moves every 90 ms does
+  not need 60 redraws per second.
+- **Reuse contexts.** `uiFrame` rewinds the draw list and the layout stack
+  instead of reallocating, and `rasterNew` is only needed on resize.
+
+Known limits: one font per text command unless you register more with
+`rasterAddFont`, no text shaping (no kerning or RTL), and no partial redraw
+of a frame.
