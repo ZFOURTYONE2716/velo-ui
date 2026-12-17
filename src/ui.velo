@@ -771,6 +771,19 @@ dfn uiList(u: Ui, items: [Str], selected: Int, w: Int, h: Int) -> Int:
     dlUnclip(u.dl)
     return now
 
+// uiListScroll is uiList inside a scroll viewport: offset is the app's (the
+// wheel drives it), so a long list stays reachable.
+dfn uiListScroll(u: Ui, items: [Str], selected: Int, w: Int, h: Int, offset: Int) -> Int:
+    uiScrollBegin(u, offset, h)
+    var now = selected
+    var i = 0
+    while i < len(items):
+        if uiSelectable(u, items[i], i == selected):
+            now = i
+        i = i + 1
+    uiScrollEnd(u)
+    return now
+
 // uiDropdown is a combo box: the header shows the selected item and the list
 // expands in place below it while open. Open state lives in the context, so
 // the caller only passes and receives the selection.
