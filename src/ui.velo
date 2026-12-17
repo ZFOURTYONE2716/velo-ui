@@ -20,9 +20,13 @@ struct Input:
     back: Int
     enter: Int
     tab: Int
+    left: Int
+    right: Int
+    home: Int
+    end: Int
 
 dfn inputNew() -> Input:
-    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0, 0)
+    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0)
 
 // --- layout: a stack of containers; widgets claim space from the top one ---
 
@@ -58,13 +62,14 @@ struct Ui:
     tabPending: Int
     ms: Int
     dt: Int
+    cursor: Int
 
 dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     var styles = make_array(0, styleBase())
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0)
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0, 0)
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
@@ -571,15 +576,38 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
     var focused = uiFocusable(u, rect)
     var out = value
     if focused != false:
+        if u.cursor > len(out):
+            u.cursor = len(out)
+        if u.cursor < 0:
+            u.cursor = 0
         var i = 0
         while i < u.inp.nChars:
-            out = out + str_from_bytes(make_array(1, u.inp.chars[i]))
+            var ch = str_from_bytes(make_array(1, u.inp.chars[i]))
+            out = slice(out, 0, u.cursor) + ch + slice(out, u.cursor, len(out))
+            u.cursor = u.cursor + 1
             i = i + 1
         var b = 0
         while b < u.inp.back:
-            if len(out) > 0:
-                out = slice(out, 0, len(out) - 1)
+            if u.cursor > 0:
+                out = slice(out, 0, u.cursor - 1) + slice(out, u.cursor, len(out))
+                u.cursor = u.cursor - 1
             b = b + 1
+        var lf = 0
+        while lf < u.inp.left:
+            if u.cursor > 0:
+                u.cursor = u.cursor - 1
+            lf = lf + 1
+        var rt = 0
+        while rt < u.inp.right:
+            if u.cursor < len(out):
+                u.cursor = u.cursor + 1
+            rt = rt + 1
+        if u.inp.home > 0:
+            u.cursor = 0
+        if u.inp.end > 0:
+            u.cursor = len(out)
+    else:
+        u.cursor = len(out)
     var bs = styleCopy(st)
     bs.corner = 6
     bs.bg = solid(mixColor(st.bg.c0, st.fg, 8))
@@ -593,7 +621,7 @@ dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
         var caret = styleCopy(bs)
         caret.bg = solid(st.accent)
         caret.corner = 0
-        dlRect(u.dl, rect[0] + 6 + textWidth(u.font, out) + 1, rect[1] + 4, 1, u.font.rows, caret)
+        dlRect(u.dl, rect[0] + 6 + textWidth(u.font, slice(out, 0, u.cursor)) + 1, rect[1] + 4, 1, u.font.rows, caret)
     return out
 
 // --- high level widgets: sensible defaults so a first screen needs no styling ---
