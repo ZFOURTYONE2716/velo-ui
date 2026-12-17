@@ -187,6 +187,10 @@ Drawing (raster layer): `dlRect`, `dlText`, `dlTextFont`, `dlClip`,
 `dlUnclip`, `rasterNew`, `rasterAddFont`, `rasterRender`, `uiRender`,
 `uiRenderInto`, `uiRenderOver`, `fbCopyInto`.
 
+Font metrics (in pixels): `fontAscent`, `fontDescent`, `fontLineHeight` - the
+glyph renderer only needs the em box (`font.rows`), but lining text up with a
+CSS-like box needs the baseline.
+
 ## Performance notes
 
 The rasterizer is software, so the cost is per pixel. Measured on 20 rounded

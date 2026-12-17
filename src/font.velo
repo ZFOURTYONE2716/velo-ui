@@ -487,3 +487,18 @@ dfn fontGlyphInto(fo: Font, code: Int, out: [Int]) -> Unit:
 
 dfn fontHeight(fo: Font) -> Int:
     return fo.rows
+// --- metrics, in pixels ---
+// The glyph renderer only needs the em box (rows), but a layout that wants
+// to line text up with CSS boxes needs the baseline too.
+
+// fontAscent is the distance from the top of the line to the baseline.
+dfn fontAscent(fo: Font) -> Int:
+    return fo.asc * fo.px / fo.upem
+
+// fontDescent is the distance from the baseline to the bottom (positive).
+dfn fontDescent(fo: Font) -> Int:
+    return 0 - fo.desc * fo.px / fo.upem
+
+// fontLineHeight is the natural line spacing of the font.
+dfn fontLineHeight(fo: Font) -> Int:
+    return fontAscent(fo) + fontDescent(fo)
