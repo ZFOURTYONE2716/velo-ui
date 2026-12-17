@@ -838,7 +838,10 @@ dfn uiModalBegin(u: Ui, open: Bool, id: Int, title: Str, w: Int, h: Int) -> Bool
     push(u.styles, padded)
     var mx = (u.w - w) / 2
     var my = (u.h - h) / 2
+    var prevOpen = u.openId
     uiPopupBegin(u, mx, my, w, h)
+    // ax remembers what was open before, so closing restores it
+    u.conts[len(u.conts) - 1].ax = prevOpen
     u.openId = id
     var dim = styleCopy(st)
     dim.bg = solid(argb(130, 0, 0, 0))
@@ -857,9 +860,9 @@ dfn uiModalBegin(u: Ui, open: Bool, id: Int, title: Str, w: Int, h: Int) -> Bool
     return true
 
 dfn uiModalEnd(u: Ui) -> Unit:
+    u.openId = u.conts[len(u.conts) - 1].ax
     uiPopupEnd(u)
     pop(u.styles)
-    u.openId = 0 - 1
 
 // uiTabs is a row of tab buttons; it returns the selected index.
 dfn uiTabs(u: Ui, labels: [Str], selected: Int) -> Int:
