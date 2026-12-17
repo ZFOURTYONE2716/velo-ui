@@ -771,6 +771,21 @@ dfn uiList(u: Ui, items: [Str], selected: Int, w: Int, h: Int) -> Int:
     dlUnclip(u.dl)
     return now
 
+// uiBadge is a small pill label for status and counts.
+dfn uiBadge(u: Ui, text: Str) -> Unit:
+    var st = uiStyle(u)
+    var tw = textWidth(u.font, text)
+    var rect = uiAlloc(u, tw + 16, u.font.rows + 6)
+    var bs = styleCopy(st)
+    bs.bg = solid(fade(st.accent, 40))
+    bs.corner = (u.font.rows + 6) / 2
+    bs.pad = 0
+    bs.borderW = 0
+    bs.sh = noShadow()
+    bs.sh2 = noShadow()
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], bs)
+    dlText(u.dl, rect[0] + 8, rect[1] + 3, text, st.accent)
+
 // uiListScroll is uiList inside a scroll viewport: offset is the app's (the
 // wheel drives it), so a long list stays reachable.
 dfn uiListScroll(u: Ui, items: [Str], selected: Int, w: Int, h: Int, offset: Int) -> Int:
