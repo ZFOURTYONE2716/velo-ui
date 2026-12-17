@@ -64,6 +64,8 @@ struct Ui:
     popDl: DrawList
     inPop: Int
     backDl: DrawList
+    debug: Int
+    dbg: [Int]
     focusId: Int
     tabPending: Int
     ms: Int
@@ -79,7 +81,7 @@ dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, dlNew(), 0 - 1, 0, 0, 0, 0, 0 - 1, "", "", 0)
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, dlNew(), 0, make_array(0, 0), 0 - 1, 0, 0, 0, 0, 0 - 1, "", "", 0)
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
@@ -144,6 +146,11 @@ dfn widgetStyleFrom(s: Style) -> WidgetStyle:
 // array, so a caller may keep it across further allocations.
 dfn uiAlloc(u: Ui, w: Int, h: Int) -> [Int]:
     var placed = uiAllocScratch(u, w, h)
+    if u.debug != 0:
+        var di = 0
+        while di < 4:
+            push(u.dbg, placed[di])
+            di = di + 1
     return [placed[0], placed[1], placed[2], placed[3]]
 
 dfn uiAllocScratch(u: Ui, w: Int, h: Int) -> [Int]:
@@ -1295,3 +1302,36 @@ dfn uiPanelAutoEnd(u: Ui) -> Int:
     var st = uiStyle(u)
     dlRect(u.backDl, c.x, c.y, c.w, h, st)
     return h
+// --- layout debugging ---
+// A UI that does not line up is hard to inspect from the outside, so the
+// context can record every allocation and outline them at the end of the
+// frame: start with uiDebugBegin and finish with uiDebugDraw.
+
+dfn uiDebugBegin(u: Ui) -> Unit:
+    u.debug = 1
+    u.dbg = make_array(0, 0)
+
+dfn uiDebugDraw(u: Ui) -> Unit:
+    if u.debug == 0:
+        return
+    u.debug = 0
+    var st = uiStyle(u)
+    var line = styleCopy(st)
+    line.bg = solid(argb(200, 255, 0, 128))
+    line.corner = 0
+    line.pad = 0
+    line.borderW = 0
+    line.sh = noShadow()
+    line.sh2 = noShadow()
+    var n = len(u.dbg)
+    var i = 0
+    while i + 3 < n:
+        var rx = u.dbg[i]
+        var ry = u.dbg[i + 1]
+        var rw = u.dbg[i + 2]
+        var rh = u.dbg[i + 3]
+        dlRect(u.dl, rx, ry, rw, 1, line)
+        dlRect(u.dl, rx, ry + rh - 1, rw, 1, line)
+        dlRect(u.dl, rx, ry, 1, rh, line)
+        dlRect(u.dl, rx + rw - 1, ry, 1, rh, line)
+        i = i + 4
