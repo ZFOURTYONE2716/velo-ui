@@ -90,6 +90,7 @@ struct Win:
     paste: Int
     dirty: Int
     esc: Int
+    rpresses: Int
     left: Int
     right: Int
     home: Int
@@ -132,7 +133,7 @@ dfn winOpen(w: Int, h: Int, title: Str) -> Win:
     unsafe:
         ShowWindow(@pfrombits(hw), SW_SHOW)
         UpdateWindow(@pfrombits(hw))
-    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    return Win(hw, w, h, 0, 0, 0, 0, 0, @alloc(64), @alloc(16), @alloc(48), @alloc(4), 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 // winPoll pumps messages and refreshes size and input state. Returns 0 when
 // the window has been closed (or Esc was pressed).
@@ -155,7 +156,7 @@ dfn winPoll(win: Win) -> Int:
                 // window dirty: input, but also paint and resize requests
                 if m == WM_PAINT or m == WM_SIZE or m == WM_ACTIVATE:
                     win.dirty = 1
-                if m == WM_MOUSEMOVE or m == WM_LBUTTONDOWN or m == WM_LBUTTONUP:
+                if m == WM_MOUSEMOVE or m == WM_LBUTTONDOWN or m == WM_LBUTTONUP or m == WM_RBUTTONDOWN or m == WM_RBUTTONUP:
                     win.dirty = 1
                     var lp = @load_u64(@pfrombits(@pbits(win.msg) + 24))
                     var px = lp & 65535
@@ -168,6 +169,8 @@ dfn winPoll(win: Win) -> Int:
                     win.my = py
                 if m == WM_LBUTTONDOWN:
                     win.presses = win.presses + 1
+                if m == WM_RBUTTONDOWN:
+                    win.rpresses = win.rpresses + 1
                 if m == WM_CHAR:
                     win.dirty = 1
                     var wc = @load_u64(@pfrombits(@pbits(win.msg) + 16))

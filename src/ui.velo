@@ -28,9 +28,10 @@ struct Input:
     ctrl: Int
     copy: Int
     paste: Int
+    rclick: Int
 
 dfn inputNew() -> Input:
-    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    return Input(0, 0, 0, 0, 0, make_array(0, 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 // --- layout: a stack of containers; widgets claim space from the top one ---
 
