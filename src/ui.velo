@@ -56,13 +56,15 @@ struct Ui:
     inPop: Int
     focusId: Int
     tabPending: Int
+    ms: Int
+    dt: Int
 
 dfn uiNew(w: Int, h: Int, fo: Font) -> Ui:
     var styles = make_array(0, styleBase())
     push(styles, styleBase())
     var conts = make_array(0, Cont(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     push(conts, Cont(0, 0, w, h, 0, 0, 6, 12, 0, 0, 0, 0))
-    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0)
+    return Ui(w, h, dlNew(), styles, conts, inputNew(), 0, 0 - 1, 0 - 1, fo, make_array(4, 0), dlNew(), 0, 0 - 1, 0, 0, 0)
 
 // uiFrame starts a frame on a persistent context: the draw list rewinds and
 // the layout/style stacks return to their root, so nothing is reallocated.
@@ -758,3 +760,39 @@ dfn uiFocusable(u: Ui, rect: [Int]) -> Bool:
     ring.sh2 = noShadow()
     dlRect(u.dl, rect[0] - 3, rect[1] - 3, rect[2] + 6, rect[3] + 6, ring)
     return true
+// --- animation ---
+// The app feeds the clock once per frame (uiTime) and the widgets or the app
+// can then interpolate: no hidden state, the values live where the caller
+// keeps them.
+
+// uiTime records the frame time in milliseconds and the delta since the last
+// frame (clamped, so a paused window does not jump).
+dfn uiTime(u: Ui, ms: Int) -> Unit:
+    var d = ms - u.ms
+    if d < 0:
+        d = 0
+    if d > 100:
+        d = 100
+    u.dt = d
+    u.ms = ms
+
+// lerpI interpolates a to b with t in 0..1000.
+dfn lerpI(a: Int, b: Int, t: Int) -> Int:
+    return a + (b - a) * t / 1000
+
+// easeOut maps t in 0..1000 to a fast-start, slow-end curve.
+dfn easeOut(t: Int) -> Int:
+    var r = 1000 - t
+    return 1000 - r * r / 1000
+
+// approach moves cur toward target by step (never past it).
+dfn approach(cur: Int, target: Int, step: Int) -> Int:
+    if cur < target:
+        var n = cur + step
+        if n > target:
+            n = target
+        return n
+    var m = cur - step
+    if m < target:
+        m = target
+    return m
