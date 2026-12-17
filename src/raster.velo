@@ -195,9 +195,10 @@ struct Raster:
     clipH: [Int]
     scratch: [Int]
     glyphRows: [Int]
+    fonts: [Font]
 
 dfn rasterNew(w: Int, h: Int, fo: Font) -> Raster:
-    return Raster(make_array(w * h, 0), w, h, fo, make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(w * h, 0), make_array(fo.rows, 0))
+    return Raster(make_array(w * h, 0), w, h, fo, make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(0, 0), make_array(w * h, 0), make_array(fo.rows, 0), make_array(0, fo))
 
 dfn rasterBlit(r: Raster, x: Int, y: Int, c: Int, cov: Int) -> Unit:
     if x < 0 or y < 0 or x >= r.w or y >= r.h:
@@ -478,14 +479,29 @@ dfn rasterImage(r: Raster, im: Image, x: Int, y: Int, w: Int, h: Int) -> Unit:
             px = px + 1
         py = py + 1
 
-dfn rasterText(r: Raster, x: Int, y: Int, s: Str, col: Int) -> Unit:
+// dlTextFont is dlText with a font from the raster table, so one pass can
+// mix sizes.
+dfn dlTextFont(dl: DrawList, x: Int, y: Int, s: Str, col: Int, fi: Int) -> Unit:
+    dlText(dl, x, y, s, col)
+    dl.p1[dl.n - 1] = fi + 1
+
+// rasterAddFont registers a font in the raster and returns its index.
+dfn rasterAddFont(r: Raster, fo: Font) -> Int:
+    push(r.fonts, fo)
+    return len(r.fonts) - 1
+
+dfn rasterText(r: Raster, fo: Font, x: Int, y: Int, s: Str, col: Int) -> Unit:
+    // the glyph row scratch is sized for the default font; a bigger one
+    // needs more rows
+    if len(r.glyphRows) < fo.rows:
+        r.glyphRows = make_array(fo.rows, 0)
     var cx = x
     var i = 0
     while i < len(s):
-        var adv = fontAdvance(r.font, s[i])
-        fontGlyphInto(r.font, s[i], r.glyphRows)
+        var adv = fontAdvance(fo, s[i])
+        fontGlyphInto(fo, s[i], r.glyphRows)
         var row = 0
-        while row < r.font.rows:
+        while row < fo.rows:
             var bits = r.glyphRows[row]
             // Every packed column is drawn, not just up to the advance: the
             // overhang of glyphs like j or f lives past it.
@@ -524,7 +540,10 @@ dfn rasterCmd(r: Raster, dl: DrawList, i: Int) -> Unit:
             pop(r.clipH)
         return
     if kind == OP_TEXT:
-        rasterText(r, dl.x[i], dl.y[i], dl.txt[i], dl.p0[i])
+        var fo = r.font
+        if dl.p1[i] > 0 and dl.p1[i] <= len(r.fonts):
+            fo = r.fonts[dl.p1[i] - 1]
+        rasterText(r, fo, dl.x[i], dl.y[i], dl.txt[i], dl.p0[i])
         return
     var x = dl.x[i]
     var y = dl.y[i]
