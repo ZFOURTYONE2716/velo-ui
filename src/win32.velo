@@ -15,6 +15,7 @@
 
 extern "user32":
     dfn IsWindow(h: Ptr) -> Int
+    dfn ValidateRect(h: Ptr, r: Ptr) -> Int
     dfn AdjustWindowRect(r: Ptr, style: Int, menu: Int) -> Int
     dfn RegisterClassA(cls: Ptr) -> Int
     dfn CreateWindowExA(ex: Int, cls: Ptr, title: Ptr, style: Int, x: Int, y: Int, w: Int, h: Int, parent: Ptr, menu: Ptr, inst: Ptr, param: Ptr) -> Ptr
@@ -158,7 +159,10 @@ dfn winOpen(w: Int, h: Int, title: Str) -> Win:
 // consumed them, and tracks presses with its own counter.
 dfn winPoll(win: Win) -> Int:
     var got = 1
-    while got != 0:
+    var drained = 0
+    // a message storm (an unvalidated paint region) must not freeze the app
+    while got != 0 and drained < 64:
+        drained = drained + 1
         unsafe:
             got = PeekMessageA(win.msg, @pfrombits(0), 0, 0, PM_REMOVE)
             if got != 0:
@@ -267,6 +271,10 @@ dfn winPoll(win: Win) -> Int:
 // bytes per pixel, BGRA) and blits it into the window. Returns the number of
 // scan lines GDI reports as copied.
 dfn winPresent(win: Win, fb: [Int]) -> Int:
+    // blitting alone does not clear the update region: without this the
+    // window keeps posting WM_PAINT and the poll loop never ends
+    unsafe:
+        ValidateRect(@pfrombits(win.hwnd), @pfrombits(0))
     var n = win.cw * win.ch
     if win.cw * win.ch * 4 > win.dibSize:
         win.dib = @alloc(win.cw * win.ch * 4)
@@ -360,3 +368,59 @@ dfn winDirty(win: Win) -> Int:
 
 dfn winClearDirty(win: Win) -> Unit:
     win.dirty = 0
+// winFeed copies the window events into the context input and consumes them,
+// so an app loop only draws: no per-app input plumbing.
+dfn winFeed(u: Ui, win: Win) -> Unit:
+    var click = 0
+    if win.presses > u.pressesSeen:
+        click = 1
+        u.pressesSeen = win.presses
+    u.inp.mx = win.mx
+    u.inp.my = win.my
+    u.inp.down = win.down
+    u.inp.click = click
+    u.inp.chars = win.chars
+    u.inp.nChars = win.nChars
+    u.inp.back = win.back
+    u.inp.enter = win.enter
+    u.inp.tab = win.tab
+    u.inp.shift = win.shift
+    u.inp.ctrl = win.ctrl
+    u.inp.left = win.left
+    u.inp.right = win.right
+    u.inp.home = win.home
+    u.inp.end = win.end
+    u.inp.copy = win.copy
+    u.inp.paste = win.paste
+    win.nChars = 0
+    win.back = 0
+    win.enter = 0
+    win.tab = 0
+    win.left = 0
+    win.right = 0
+    win.home = 0
+    win.end = 0
+    win.copy = 0
+    win.paste = 0
+    u.paste = ""
+    if u.inp.paste > 0:
+        u.paste = winClipGet()
+
+// winBegin polls the window, follows its client size and starts a frame.
+// Returns false once the window is closed, so `while winBegin(u, win): ...`
+// is the whole loop.
+dfn winBegin(u: Ui, win: Win) -> Bool:
+    if winPoll(win) == 0:
+        return false
+    if win.cw != u.w or win.ch != u.h:
+        u.w = win.cw
+        u.h = win.ch
+    winFeed(u, win)
+    uiFrame(u)
+    return true
+
+// winEnd hands a copied text back to the system clipboard.
+dfn winEnd(u: Ui) -> Unit:
+    if len(u.clip) > 0:
+        winClipSet(u.clip)
+        u.clip = ""
