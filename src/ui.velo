@@ -138,9 +138,13 @@ dfn widgetStyleFrom(s: Style) -> WidgetStyle:
 // uiAlloc claims (w, h) from the current container and returns [x, y, w, h].
 // In a column, w > 0 keeps that width (a widget sizes to its content) and the
 // container's align decides where it sits; w <= 0 stretches to the container.
-// uiAlloc claims space and returns the context's scratch rect: read the
-// values you need before the next allocation reuses it.
+// uiAlloc claims space and returns the placed rect. The result is a fresh
+// array, so a caller may keep it across further allocations.
 dfn uiAlloc(u: Ui, w: Int, h: Int) -> [Int]:
+    var placed = uiAllocScratch(u, w, h)
+    return [placed[0], placed[1], placed[2], placed[3]]
+
+dfn uiAllocScratch(u: Ui, w: Int, h: Int) -> [Int]:
     var c = uiTop(u)
     var r = u.rect
     if c.abs != 0:
