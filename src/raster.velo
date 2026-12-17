@@ -454,21 +454,37 @@ dfn rasterGlass(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, amt: Int) -
         x1 = r.w
     if y1 > r.h:
         y1 = r.h
-    var cw = x1 - x0
-    var ch = y1 - y0
-    if cw <= 0 or ch <= 0:
+    if x1 - x0 <= 0 or y1 - y0 <= 0:
         return
-    var py = y0
-    while py < y1:
-        var px = x0
-        while px < x1:
-            r.scratch[(py - y0) * cw + (px - x0)] = r.fb[py * r.w + px]
+    // Blur a margin around the shape too: blurring only its own rectangle
+    // clamps the window at the edge and leaves a visible seam, which reads as
+    // a pasted patch instead of glass.
+    var rad = amt / 2
+    var ex0 = x0 - rad
+    var ey0 = y0 - rad
+    var ex1 = x1 + rad
+    var ey1 = y1 + rad
+    if ex0 < 0:
+        ex0 = 0
+    if ey0 < 0:
+        ey0 = 0
+    if ex1 > r.w:
+        ex1 = r.w
+    if ey1 > r.h:
+        ey1 = r.h
+    var cw = ex1 - ex0
+    var ch = ey1 - ey0
+    var py = ey0
+    while py < ey1:
+        var px = ex0
+        while px < ex1:
+            r.scratch[(py - ey0) * cw + (px - ex0)] = r.fb[py * r.w + px]
             px = px + 1
         py = py + 1
-    boxBlurH(r, cw, ch, amt / 2, x0, y0)
-    boxBlurV(r, cw, ch, amt / 2, x0, y0)
-    boxBlurH(r, cw, ch, amt / 2, x0, y0)
-    boxBlurV(r, cw, ch, amt / 2, x0, y0)
+    boxBlurH(r, cw, ch, rad, ex0, ey0)
+    boxBlurV(r, cw, ch, rad, ex0, ey0)
+    boxBlurH(r, cw, ch, rad, ex0, ey0)
+    boxBlurV(r, cw, ch, rad, ex0, ey0)
     py = y0
     while py < y1:
         var px2 = x0
@@ -486,7 +502,7 @@ dfn rasterGlass(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, amt: Int) -
                 var c = 255
                 if cov < 1.0:
                     c = int(cov * 255.0)
-                rasterBlit(r, px2, py, r.scratch[(py - y0) * cw + (px2 - x0)], c)
+                rasterBlit(r, px2, py, r.scratch[(py - ey0) * cw + (px2 - ex0)], c)
             px2 = px2 + 1
         py = py + 1
 
