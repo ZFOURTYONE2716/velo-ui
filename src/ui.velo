@@ -606,13 +606,17 @@ dfn uiTooltipAt(u: Ui, text: Str) -> Unit:
 // uiInput is a single-line text field: it returns the edited value, taking
 // characters, backspace and Enter from the input state.
 dfn uiInput(u: Ui, value: Str, w: Int) -> Str:
-    return uiInputCore(u, value, w, "")
+    return uiInputCore(u, value, w, "", 0)
 
 // uiInputHint is uiInput with a placeholder shown while the field is empty.
 dfn uiInputHint(u: Ui, value: Str, w: Int, hint: Str) -> Str:
-    return uiInputCore(u, value, w, hint)
+    return uiInputCore(u, value, w, hint, 0)
 
-dfn uiInputCore(u: Ui, value: Str, w: Int, hint: Str) -> Str:
+// uiInputPassword hides the value behind dots.
+dfn uiInputPassword(u: Ui, value: Str, w: Int) -> Str:
+    return uiInputCore(u, value, w, "", 1)
+
+dfn uiInputCore(u: Ui, value: Str, w: Int, hint: Str, mask: Int) -> Str:
     var st = uiStyle(u)
     var h = u.font.rows + 10
     var rect = uiAlloc(u, w, h)
@@ -723,14 +727,21 @@ dfn uiInputCore(u: Ui, value: Str, w: Int, hint: Str) -> Str:
         hs.sh = noShadow()
         hs.sh2 = noShadow()
         dlRect(u.dl, rect[0] + 6 + textWidth(u.font, slice(out, 0, a1)), rect[1] + 4, textWidth(u.font, slice(out, a1, b1)), u.font.rows, hs)
+    var shown = out
+    if mask != 0:
+        shown = ""
+        var mk = 0
+        while mk < len(out):
+            shown = shown + "*"
+            mk = mk + 1
     if len(out) == 0 and len(hint) > 0:
         dlText(u.dl, rect[0] + 6, rect[1] + 5, hint, fade(st.fg, 45))
-    dlText(u.dl, rect[0] + 6, rect[1] + 5, out, st.fg)
+    dlText(u.dl, rect[0] + 6, rect[1] + 5, shown, st.fg)
     if focused != false:
         var caret = styleCopy(bs)
         caret.bg = solid(st.accent)
         caret.corner = 0
-        dlRect(u.dl, rect[0] + 6 + textWidth(u.font, slice(out, 0, u.cursor)) + 1, rect[1] + 4, 1, u.font.rows, caret)
+        dlRect(u.dl, rect[0] + 6 + textWidth(u.font, slice(shown, 0, u.cursor)) + 1, rect[1] + 4, 1, u.font.rows, caret)
     return out
 
 // --- high level widgets: sensible defaults so a first screen needs no styling ---
