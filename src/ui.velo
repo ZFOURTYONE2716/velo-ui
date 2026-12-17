@@ -137,6 +137,8 @@ dfn widgetStyleFrom(s: Style) -> WidgetStyle:
 // uiAlloc claims (w, h) from the current container and returns [x, y, w, h].
 // In a column, w > 0 keeps that width (a widget sizes to its content) and the
 // container's align decides where it sits; w <= 0 stretches to the container.
+// uiAlloc claims space and returns the context's scratch rect: read the
+// values you need before the next allocation reuses it.
 dfn uiAlloc(u: Ui, w: Int, h: Int) -> [Int]:
     var c = uiTop(u)
     var r = u.rect
@@ -778,7 +780,12 @@ dfn uiDropdown(u: Ui, items: [Str], selected: Int, w: Int) -> Int:
     u.nextId = u.nextId + 1
     var rect = uiAlloc(u, w, u.font.rows + 12)
     var hot = uiHot(u, rect)
-    if hot != 0 and u.inp.click != 0:
+    // the popup blocks the pointer for everything behind it, but the header
+    // itself must still toggle it closed
+    var inside = 0
+    if u.inp.mx >= rect[0] and u.inp.my >= rect[1] and u.inp.mx < rect[0] + rect[2] and u.inp.my < rect[1] + rect[3]:
+        inside = 1
+    if inside != 0 and u.inp.click != 0:
         if u.openId == id:
             u.openId = 0 - 1
         else:
