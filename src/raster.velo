@@ -473,6 +473,13 @@ dfn rasterGlass(r: Raster, x: Int, y: Int, w: Int, h: Int, rad: Int, amt: Int) -
     while py < y1:
         var px2 = x0
         while px2 < x1:
+            // same fast path as rasterFill: inside the straight bands the
+            // coverage is one, so the SDF is skipped
+            if px2 >= x + 1 and px2 < x + w - 1 and py >= y + 1 and py < y + h - 1:
+                if (px2 >= x + rad and px2 < x + w - rad) or (py >= y + rad and py < y + h - rad):
+                    rasterBlit(r, px2, py, r.scratch[(py - y0) * cw + (px2 - x0)], 255)
+                    px2 = px2 + 1
+                    continue
             var d = rectSd(px2, py, x, y, w, h, rad)
             var cov = 0.0 - d + 0.5
             if cov > 0.0:
