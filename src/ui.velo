@@ -216,6 +216,24 @@ dfn uiButtonWith(u: Ui, text: Str, ws: WidgetStyle) -> Bool:
     dlText(u.dl, rect[0] + (rect[2] - tw) / 2, rect[1] + (rect[3] - u.font.rows) / 2, text, st.fg)
     return clicked
 
+// uiButtonSized is a button with a fixed box - for keypads, toolbars and any
+// place where the grid decides the size instead of the label.
+dfn uiButtonSized(u: Ui, text: Str, w: Int, h: Int, ws: WidgetStyle) -> Bool:
+    var rect = uiAlloc(u, w, h)
+    var hot = uiHot(u, rect)
+    var clicked = false
+    if hot != 0 and u.inp.click != 0:
+        clicked = true
+    var st = ws.norm
+    if hot != 0:
+        st = ws.hover
+    if clicked:
+        st = ws.press
+    dlRect(u.dl, rect[0], rect[1], rect[2], rect[3], st)
+    var tw = textWidth(u.font, text)
+    dlText(u.dl, rect[0] + (w - tw) / 2, rect[1] + (h - u.font.rows) / 2, text, st.fg)
+    return clicked
+
 // uiPanelBegin opens a styled container of the given size; widgets declared
 // until uiPanelEnd lay out inside it.
 dfn uiPanelBegin(u: Ui, w: Int, h: Int) -> Unit:
