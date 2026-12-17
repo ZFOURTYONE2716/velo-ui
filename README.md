@@ -147,3 +147,16 @@ dfn main() -> Int:
 ## License
 
 Not decided yet (pending the project owner).
+
+## GUI programs
+
+Every program that opens a window **must** declare the prologue directive:
+
+```velo
+#!/usr/bin/env velocode
+#GUI-APPLICATION
+```
+
+It selects the Windows GUI subsystem (2) instead of the console one (3), so
+no console window appears next to the UI. The directive belongs on line 1
+or 2, before any code.
